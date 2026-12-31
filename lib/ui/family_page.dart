@@ -128,10 +128,17 @@ class FamilyPage extends StatelessWidget {
                     ('budgetSheet', 'Family budget', Icons.table_chart_outlined),
                     ('keptSheet', 'Kept aside', Icons.lock_outline),
                   ],
-                  below: const [
+                  below: [
                     Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('Only look there. Make changes in the app.', style: small),
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        [
+                          'Only look there. Make changes in the app.',
+                          if (f.hasFolder)
+                            'The app put both in the folder "$folderTitle" in your Google Drive.',
+                        ].join(' '),
+                        style: small,
+                      ),
                     ),
                   ],
                 );

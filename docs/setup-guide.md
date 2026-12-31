@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.3.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.4.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -37,7 +37,7 @@ Menu > **APIs & Services** > **Library**. Search for each name, open it and clic
 2. App name: `Family book`. Support email: your own. Click **Next**.
 3. Audience: choose **External**. Do not choose Personal: then only you could log in, not your family, and it can't be changed later.
 4. Contact email: your own. Agree to the policy, then **Continue** and **Create**.
-5. Open **Data Access** > **Add or Remove Scopes**. Tick the one that ends in `/auth/drive.file`, then **Save**. It lets the app open only the sheets it made or that you choose, not the rest of your Drive.
+5. Open **Data Access** > **Add or Remove Scopes**. Tick the one that ends in `/auth/drive.file`, then **Save**. It lets the app open only the folder and sheets it made, or sheets that you choose, not the rest of your Drive.
 6. Open **Audience**. Under **Test users** click **Add users**, type your own Google address, and **Save**. This lets you log in today. Add each family member the same way until Step 5 is done.
 
 ### Step 4. Tell Google which app may log in
@@ -82,11 +82,13 @@ You can skip "Verify branding". It is only for showing the app's name and logo o
 
 ## Part 3. Start the family
 
-1. On your phone: **Continue with Google** > **Start a new family**. If you already began on the phone, open the **Family** page and tap **Connect Google**. The app makes two sheets in your Drive, "Family budget" and "Kept aside".
+1. On your phone: **Continue with Google** > **Start a new family**. If you already began on the phone, open the **Family** page and tap **Connect Google**. The app makes a folder "Family book" in your Drive with two sheets in it, "Family budget" and "Kept aside".
 2. **Family** page > **Add someone** > type their name and Google address > **Share the family sheets**.
 3. On their phone: install the same APK, **Continue with Google** > **Join my family** > **Choose the two sheets**, and choose both.
 
 **Logging in again:** the app looks in your Google Drive for the family's sheets. If it finds one family book, it opens it straight away. If it finds none, it asks you to start or join. If it finds more than one, for example from an earlier trial, it shows them all and you choose. To stop it asking, move the two sheets of the trial to the bin in Google Drive. First make sure they are the trial's.
+
+**The folder in Google Drive:** if you began with an older version, the admin's phone moves the two sheets into the "Family book" folder by itself after the update to 1.0.4. The app shares only the two sheets with the family, and only the admin can share them. Don't share the folder itself: then people can open everything in it. Don't delete it either: the two sheets would go to the bin with it. You may move the folder or the sheets to another place in your Drive.
 
 **Categories:** on the **Family** page tap **Categories** to add, rename or remove a category or sub-category, for expenses and for income. Only an adult can do this, and it changes for the whole family. When you add an expense, tap the category first and then the sub-category.
 

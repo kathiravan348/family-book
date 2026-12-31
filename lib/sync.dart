@@ -105,6 +105,7 @@ class Syncer extends ChangeNotifier {
       do {
         _again = false;
         await _once();
+        await _tidy();
       } while (_again);
       await family.set('lastSync', family.now().toIso8601String());
     } on GoogleTrouble catch (e) {
@@ -114,6 +115,24 @@ class Syncer extends ChangeNotifier {
     } finally {
       running = false;
       notifyListeners();
+    }
+  }
+
+  /// Moves the two sheets into the "Family book" folder, once, on the phone of
+  /// the person whose Google Drive holds them. The entries never wait for it.
+  Future<void> _tidy() async {
+    final today = dayKey(family.now());
+    if (const ['mine', 'theirs'].contains(family.setting('folder'))) return;
+    if (family.setting('folder') == today) return;
+    try {
+      final mine = await sheets.tidy([
+        for (final b in Book.values) _id(b),
+      ], family.setting('familyId'));
+      await family.set('folder', mine ? 'mine' : 'theirs');
+    } catch (e) {
+      const soon = {Trouble.offline, Trouble.busy, Trouble.needsPerson};
+      if (e is GoogleTrouble && soon.contains(e.kind)) return;
+      await family.set('folder', today); // again tomorrow
     }
   }
 
@@ -243,6 +262,7 @@ class Syncer extends ChangeNotifier {
       // made there can't be opened from this one, so start both again.
       await family.set('budgetSheet', '');
       await family.set('keptSheet', '');
+      await family.set('folder', '');
     }
     if (m.email != email) await family.changeMember(m, {'email': email});
     await family.set('email', email);

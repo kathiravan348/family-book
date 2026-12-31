@@ -16,6 +16,16 @@ class FakeGoogle {
   /// file only for them, even if it is shared with others too.
   final opened = <String, Set<String>>{};
   final trashed = <String>{};
+
+  /// What Google Drive knows of a file or folder: its owner, where it is, who
+  /// may share it, and the app's own marks. "drive of ..." is the top of a Drive.
+  final about = <String, Map<String, Object?>>{};
+
+  /// Set to make changes to files fail with this answer: how many times, what.
+  int refuseMoves = 0, refusal = 403;
+
+  /// Runs while Google is making a folder.
+  Future<void> Function()? duringFolder;
   final calls = <String>[];
   bool online = true;
 
@@ -51,16 +61,55 @@ class FakeGoogle {
       };
       sharedWith[id] = {who};
       opened[id] = {who};
+      about[id] = _made(who, 'application/vnd.google-apps.spreadsheet');
       return ok({'spreadsheetId': id});
     }
     bool sees(String id) => sharedWith[id]!.contains(who) && (opened[id]?.contains(who) ?? false);
+    Map<String, Object?> facts(String id) => {
+      'id': id,
+      'ownedByMe': about[id]!['owner'] == who,
+      'parents': [if (about[id]!['owner'] == who) about[id]!['parent']],
+      'appProperties': about[id]!['appProperties'],
+    };
+    if (path == '/drive/v3/files' && q.method == 'POST') {
+      final id = 'folder-number-${about.length + 1}';
+      about[id] = _made(who, body!['mimeType'] as String)
+        ..['name'] = body['name']
+        ..['appProperties'] = body['appProperties'];
+      sharedWith[id] = {who};
+      opened[id] = {who};
+      await duringFolder?.call();
+      return ok({'id': id});
+    }
     if (path == '/drive/v3/files') {
+      final type = RegExp("mimeType='([^']+)'").firstMatch(args['q']!.single)![1];
       return ok({
         'files': [
-          for (final id in files.keys)
-            if (sees(id) && !trashed.contains(id)) {'id': id},
+          for (final id in about.keys)
+            if (about[id]!['type'] == type && sees(id) && !trashed.contains(id)) facts(id),
         ],
       });
+    }
+    final one = RegExp(r'^/drive/v3/files/([^/]+)$').firstMatch(path);
+    if (one != null) {
+      final id = one[1]!;
+      if (!about.containsKey(id) || !sees(id)) return http.Response('{}', 404);
+      if (q.method == 'GET') return ok(facts(id));
+      if (refuseMoves > 0) {
+        refuseMoves--;
+        return http.Response('{}', refusal);
+      }
+      final to = args['addParents']?.single, from = args['removeParents']?.single;
+      if (about[id]!['owner'] != who) return http.Response('{}', 403);
+      if (to != null) {
+        // A file is in one folder: the old one must be named, the new one real.
+        if (from != about[id]!['parent'] || about[to]?['owner'] != who || trashed.contains(to)) {
+          return http.Response('{}', 400);
+        }
+        about[id]!['parent'] = to;
+      }
+      about[id]!.addAll((body ?? {}).cast());
+      return ok({'id': id});
     }
     final sheet = RegExp(r'^/v4/spreadsheets/([^/]+)/(.*)$').firstMatch(path);
     if (sheet != null) {
@@ -101,7 +150,10 @@ class FakeGoogle {
     }
     final share = RegExp(r'^/drive/v3/files/([^/]+)/permissions(?:/(.+))?$').firstMatch(path);
     if (share != null) {
-      final people = sharedWith[share[1]]!;
+      final people = sharedWith[share[1]]!, file = about[share[1]]!;
+      if (q.method != 'GET' && file['writersCanShare'] == false && file['owner'] != who) {
+        return http.Response('{}', 403);
+      }
       if (q.method == 'POST') people.add(body!['emailAddress'] as String);
       if (q.method == 'DELETE') {
         people.remove(share[2]);
@@ -115,6 +167,18 @@ class FakeGoogle {
     }
     return http.Response('{}', 404);
   });
+
+  Map<String, Object?> _made(String who, String type) => {
+    'owner': who,
+    'type': type,
+    'parent': 'drive of $who',
+    'writersCanShare': true,
+  };
+
+  List<String> get folders => [
+    for (final e in about.entries)
+      if (e.value['type'] == 'application/vnd.google-apps.folder') e.key,
+  ];
 
   ({String tab, int from, int to}) _parse(String range) {
     final m = RegExp(r"^'?([^'!]+)'?!([A-Z])(\d+)?(?::([A-Z])(\d+)?)?$").firstMatch(range)!;

@@ -412,6 +412,124 @@ void main() {
     expect(google.tab('Spending').last[3], 'Groceries: Vegetables');
   });
 
+  group('the Family book folder', () {
+    List<Object?> where() => [for (final id in google.files.keys) google.about[id]!['parent']];
+    List<Object?> othersMayShare() => [
+      for (final id in google.files.keys) google.about[id]!['writersCanShare'],
+    ];
+    int changes() => google.calls.where((c) => c.startsWith('PATCH')).length;
+
+    /// As version 1.0.3 left it: loose sheets, and no folder.
+    void goBack() {
+      for (final id in google.folders) {
+        google.about.remove(id);
+      }
+      for (final id in google.files.keys) {
+        google.about[id]!
+          ..['parent'] = 'drive of ravi@example.com'
+          ..['writersCanShare'] = true
+          ..remove('appProperties');
+      }
+    }
+
+    Future<void> updated(Phone p) => p.family.set('folder', '');
+
+    test('a new family starts with it: only the sheets are shared, not the folder', () async {
+      final folder = google.folders.single;
+      expect(google.about[folder]!['name'], 'Family book');
+      expect(where(), [folder, folder]);
+      expect(othersMayShare(), [false, false]);
+      expect(google.sharedWith[folder], {'ravi@example.com'});
+      for (final id in google.files.keys) {
+        expect(google.sharedWith[id], {'ravi@example.com', 'priya@example.com'});
+      }
+      expect([ravi.family.hasFolder, priya.family.hasFolder], [true, false]);
+      // Done for good: the next times ask nothing about it.
+      final before = google.calls.length;
+      await ravi.sync.run();
+      expect(google.calls.skip(before).where((c) => c.contains('/drive/')), isEmpty);
+    });
+
+    test('an older book is moved by its owner only, and everyone goes on', () async {
+      goBack();
+      await updated(ravi);
+      await updated(priya);
+      await priya.spend(640);
+      await priya.sync.run();
+      expect([google.folders.length, priya.sync.trouble], [0, null]);
+      await ravi.spend(100);
+      await ravi.sync.run();
+      expect(where().toSet(), {google.folders.single});
+      expect(othersMayShare(), [false, false]);
+      await priya.sync.run();
+      expect(ravi.used, 740);
+      same();
+      // The owner can still invite and remove; nobody else can share.
+      await ravi.sync.invite('Anu', 'Child', 'anu@example.com');
+      await expectLater(
+        priya.sync.sheets.share(google.files.keys.first, 'x@example.com', ''),
+        throwsA(isA<GoogleTrouble>()),
+      );
+      await ravi.sync.removeMember(ravi.family.members.last);
+      expect(google.sharedWith[google.files.keys.first]!.length, 2);
+    });
+
+    test('a stop half way goes on with the same folder, and no entry waits for it', () async {
+      goBack();
+      await updated(ravi);
+      google
+        ..refuseMoves = 1
+        ..refusal = 503;
+      await ravi.spend(640);
+      await ravi.sync.run();
+      expect([ravi.sync.trouble, ravi.family.unsent, ravi.family.hasFolder], [null, 0, false]);
+      expect(where().toSet().length, 2);
+      await ravi.sync.run();
+      expect(where().toSet(), {google.folders.single});
+      expect(ravi.family.hasFolder, true);
+    });
+
+    test('if Google refuses, the app goes on and tries again the next day', () async {
+      goBack();
+      await updated(ravi);
+      google
+        ..refuseMoves = 2
+        ..refusal = 403;
+      await ravi.sync.run();
+      expect(ravi.sync.trouble, null);
+      final before = changes();
+      await ravi.sync.run();
+      expect([changes(), ravi.family.hasFolder], [before, false]);
+      now = now.add(const Duration(days: 1));
+      await ravi.sync.run();
+      expect(ravi.family.hasFolder, true);
+      expect(where().toSet(), {google.folders.single});
+    });
+
+    test('a sheet its owner moves later stays there, also after a new login', () async {
+      final id = google.files.keys.first;
+      google.about[id]!['parent'] = 'my own folder';
+      await ravi.family.clear();
+      final found = await ravi.sync.find((await ravi.sync.login()).email);
+      final before = changes();
+      await ravi.sync.open(ravi.account, found.single);
+      expect(google.about[id]!['parent'], 'my own folder');
+      expect([changes(), google.folders.length, ravi.family.hasFolder], [before, 1, true]);
+    });
+
+    test('an entry typed while the folder is made is sent in the same go', () async {
+      goBack();
+      await updated(ravi);
+      google.duringFolder = () async {
+        await ravi.spend(75);
+        await ravi.sync.run();
+      };
+      await ravi.sync.run();
+      expect([ravi.family.unsent, ravi.family.hasFolder], [0, true]);
+      expect(google.tab('Spending').length, 2);
+    });
+  });
+
   group('logging in again', () {
     Future<List<FoundFamily>> again(Phone p) async {
       await p.sync.rest();

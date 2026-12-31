@@ -78,6 +78,9 @@ class Family extends ChangeNotifier {
   bool get started => me != null;
   bool get connected => setting('budgetSheet').isNotEmpty && setting('keptSheet').isNotEmpty;
 
+  /// The sheets are in the app's folder in this person's own Google Drive.
+  bool get hasFolder => setting('folder') == 'mine';
+
   // ---- reading ----
 
   Iterable<Rec> _live(Tab t) => _all[t]!.values.where((r) => !r.removed);

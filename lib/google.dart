@@ -89,6 +89,9 @@ class SheetRow {
 
 const _bookTitles = {Book.budget: 'Family budget', Book.kept: 'Kept aside'};
 const _aboutKind = 'Family book app';
+const folderTitle = 'Family book';
+const _sheetType = 'application/vnd.google-apps.spreadsheet';
+const _folderType = 'application/vnd.google-apps.folder';
 
 /// The few calls the app makes to Google Sheets and Google Drive.
 class Sheets {
@@ -240,8 +243,12 @@ class Sheets {
 
   /// The spreadsheets the app may open for this person: the ones it made for
   /// them, and the ones they once chose in it. Google shows it no others.
-  Future<List<String>> mine() async {
-    final ids = <String>[];
+  Future<List<String>> mine() async => [
+    for (final f in await _files(_sheetType, 'id')) f['id'] as String,
+  ];
+
+  Future<List<Map<String, Object?>>> _files(String type, String fields) async {
+    final files = <Map<String, Object?>>[];
     String? page;
     do {
       final r = await _call(
@@ -249,19 +256,78 @@ class Sheets {
         Uri.parse('$_drive/files')
             .replace(
               queryParameters: {
-                'q': "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
+                'q': "mimeType='$type' and trashed=false",
                 'corpora': 'user', // their own files and those shared with them
-                'fields': 'nextPageToken,files(id)',
+                'orderBy': 'createdTime',
+                'fields': 'nextPageToken,files($fields)',
                 'pageSize': '100',
                 'pageToken': ?page,
               },
             )
             .toString(),
       );
-      ids.addAll([for (final f in r['files'] as List? ?? []) (f as Map)['id'] as String]);
+      files.addAll([for (final f in r['files'] as List? ?? []) (f as Map).cast()]);
       page = r['nextPageToken'] as String?;
     } while (page != null);
-    return ids;
+    return files;
+  }
+
+  // ---- the folder ----
+
+  /// Puts these sheets of one family in a folder of their own, and lets only
+  /// their owner share them. The folder itself is shared with nobody.
+  ///
+  /// Each sheet is moved once and then carries a mark, so one that its owner
+  /// moves somewhere else later stays there. False if they are someone else's.
+  Future<bool> tidy(List<String> ids, String familyId) async {
+    final now = await Future.wait(
+      ids.map((id) => _call('GET', '$_drive/files/$id?fields=ownedByMe,parents,appProperties')),
+    );
+    if (now.any((f) => f['ownedByMe'] != true)) return false;
+    final left = [
+      for (final (i, f) in now.indexed)
+        if ((f['appProperties'] as Map?)?['tidied'] == null) i,
+    ];
+    if (left.isEmpty) return true;
+    final folder = await _folder(familyId);
+    await Future.wait([
+      for (final i in left)
+        () {
+          final from = (now[i]['parents'] as List? ?? const []).cast<String>();
+          final move = from.contains(folder)
+              ? ''
+              : '&addParents=$folder${from.isEmpty ? '' : '&removeParents=${from.join(',')}'}';
+          return _call(
+            'PATCH',
+            '$_drive/files/${ids[i]}?fields=id$move',
+            body: {
+              'writersCanShare': false,
+              'appProperties': {'tidied': 'yes'},
+            },
+          );
+        }(),
+    ]);
+    return true;
+  }
+
+  /// The folder made for this family before, or a new one. Google shows the
+  /// app only the folders that the app made.
+  Future<String> _folder(String familyId) async {
+    for (final f in await _files(_folderType, 'id,ownedByMe,appProperties')) {
+      if (f['ownedByMe'] == true && (f['appProperties'] as Map?)?['family'] == familyId) {
+        return f['id'] as String;
+      }
+    }
+    final r = await _call(
+      'POST',
+      '$_drive/files?fields=id',
+      body: {
+        'name': folderTitle,
+        'mimeType': _folderType,
+        'appProperties': {'family': familyId},
+      },
+    );
+    return r['id'] as String;
   }
 
   /// Which of the family's sheets this is, or null if it is some other file.

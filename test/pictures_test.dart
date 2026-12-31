@@ -249,6 +249,16 @@ void main() {
       await tap(t, 'Add someone');
       await cam.shoot();
       await tap(t, find.byType(BackButton));
+      await t.scrollUntilVisible(
+        find.text('Family sheets'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tap(t, 'Family sheets');
+      expect(find.textContaining('in the folder "Family book"'), findsOneWidget);
+      await cam.shoot();
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
       await tap(t, 'Home');
       await p.spend('Ravi', 18, 9000, 'fun', 'Trip', 'Credit card');
       await cam.shoot();
