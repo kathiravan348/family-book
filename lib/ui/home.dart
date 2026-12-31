@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../money.dart';
 import 'accounts.dart';
 import 'budget.dart';
+import 'chart.dart';
 import 'entries.dart';
 import 'look.dart';
 import 'scope.dart';
@@ -26,7 +27,8 @@ class _HomePageState extends State<HomePage> {
     if (who.isNotEmpty && !people.any((m) => m.id == who)) who = '';
     final all = who.isEmpty, theirs = u.byPerson[who] ?? 0, name = f.person(who);
     final set = u.budget != null, over = set && u.left < 0;
-    final latest = f.entries.where((e) => e.isExpense && (all || e.person == who)).take(4).toList();
+    final latest = f.entries.where((e) => e.isExpense && (all || e.person == who)).take(8).toList();
+    final byCategory = f.setting('homeShows') != 'latest';
     final monthly = monthName(month, now);
 
     final String label, amount, below;
@@ -158,15 +160,16 @@ class _HomePageState extends State<HomePage> {
                       MaterialPageRoute(builder: (_) => AccountsPage(who: who)),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Latest spending', style: head)),
-                      if (latest.isNotEmpty)
-                        TextButton(onPressed: widget.onSeeAll, child: const Text('See all')),
-                    ],
+                  const SizedBox(height: 14),
+                  Switcher(
+                    names: const ['By category', 'Latest spending'],
+                    at: byCategory ? 0 : 1,
+                    onPick: (i) => f.set('homeShows', i == 0 ? '' : 'latest'),
                   ),
-                  if (latest.isEmpty)
+                  const SizedBox(height: 6),
+                  if (byCategory)
+                    SpendingChart(key: ValueKey(who), month: month, who: who, first: 5),
+                  if (!byCategory && latest.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: Text(
@@ -176,7 +179,15 @@ class _HomePageState extends State<HomePage> {
                         style: const TextStyle(fontSize: 16, color: C.sub),
                       ),
                     ),
-                  for (final e in latest) EntryRow(e),
+                  if (!byCategory) ...[
+                    for (final e in latest) EntryRow(e),
+                    if (latest.isNotEmpty)
+                      TextButton(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: widget.onSeeAll,
+                        child: const Text('See all entries'),
+                      ),
+                  ],
                 ],
               ),
             ),

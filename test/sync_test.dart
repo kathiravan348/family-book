@@ -301,6 +301,117 @@ void main() {
     expect([ravi.sync.trouble, ravi.access.forgotten], [null, 1]);
   });
 
+  group('a book made with version 1.0.2', () {
+    const old = [
+      'groceries', 'eating', 'travel', 'school', 'health', 'clothes', 'bills', 'rent', 'home', //
+      'fun', 'other', 'salary', 'pension', 'bonus', 'interest', 'rentin', 'otherin',
+    ];
+
+    /// Leaves in the sheet only what 1.0.2 wrote there.
+    void goBack() {
+      google.tab('Lists').removeWhere((r) => r[0] == 'Category' && !old.contains(r[5]));
+      for (final r in google.tab('Lists').where((r) => r[0] == 'Category')) {
+        r[6] = '2026-12-01T03:30:00.000Z';
+        r[7] = ravi.family.setting('me');
+        if (r.length > 9) r[9] = '';
+      }
+    }
+
+    test('gets the new ones; entries, totals and own names stay', () async {
+      await ravi.spend(640, what: 'Milk');
+      await ravi.sync.run();
+      goBack();
+      google.tab('Lists').firstWhere((r) => r[5] == 'fun')[1] = 'Outings';
+      google.tab('Lists').firstWhere((r) => r[5] == 'clothes')[4] = 'Deleted';
+      final spending = google.tab('Spending').map((r) => r.join('|')).toList();
+      await ravi.family.clear();
+      final found = await ravi.sync.find('ravi@example.com');
+      await ravi.sync.open('ravi@example.com', found.single);
+      expect([ravi.sync.trouble, ravi.used, ravi.family.unsent], [null, 640, 0]);
+      final names = [for (final c in ravi.family.categories(income: false)) c.name];
+      expect(
+        [names.length, names.contains('Outings'), names.contains('Fun and trips')],
+        [20, true, false],
+      );
+      expect(names.contains('Clothes and gifts'), false);
+      expect(ravi.family.categories(income: true).length, 14);
+      expect(ravi.family.subCategories('groceries').length, 8);
+      expect(google.tab('Spending').map((r) => r.join('|')).toList(), spending);
+      final milk = google.tab('Lists').singleWhere((r) => r.length > 5 && r[5] == 'groceries.milk');
+      expect([milk[1], milk[2], milk[9]], ['Milk and curd', 'Under Groceries', 'groceries']);
+    });
+
+    test('two phones that both add them end with one of each', () async {
+      goBack();
+      for (final p in [ravi, priya]) {
+        // Both have the new version, and read the sheet before the other wrote.
+        await p.family.load();
+      }
+      final sheet = google.tab('Lists');
+      await ravi.sync.run();
+      final once = sheet.length;
+      sheet.addAll([
+        for (final r in sheet.skip(1).where((r) => '${r[2]}'.startsWith('Under')).toList()) [...r],
+      ]);
+      await priya.sync.run();
+      await ravi.sync.run();
+      await priya.sync.run();
+      expect(sheet.length, greaterThan(once));
+      final live = [
+        for (final r in sheet.skip(1))
+          if (r[0] == 'Category' && r[4] != 'Deleted') r[5],
+      ];
+      expect(live.length, live.toSet().length);
+      expect([ravi.sync.trouble, priya.sync.trouble], [null, null]);
+      expect(ravi.family.subCategories('groceries').length, 8);
+      same();
+    });
+
+    test('a new name wins over another phone that adds the usual one later', () async {
+      final f = ravi.family;
+      final pets = f.categories(income: false).firstWhere((c) => c.id == 'pets');
+      expect(await f.renameCategory(pets, 'Our dog'), null);
+      await ravi.sync.run();
+      await priya.sync.run();
+      expect(priya.family.category('pets'), 'Our dog');
+      expect(priya.family.subCategories('pets').first.r.text('role'), 'Under Our dog');
+      same();
+    });
+  });
+
+  test('the report lists sub-categories within its 60 rows', () async {
+    for (final c in ravi.family.categories(income: false)) {
+      for (final s in ravi.family.subCategories(c.id)) {
+        await ravi.family.addEntry(
+          kind: 'Expense',
+          amount: 10,
+          date: now,
+          from: ravi.family.accounts.first.id,
+          person: ravi.family.me!.id,
+          month: '2026-12',
+          parts: [Part(s.id, 10)],
+        );
+      }
+    }
+    await ravi.spend(640);
+    await ravi.family.addEntry(
+      kind: 'Expense',
+      amount: 500,
+      date: now,
+      from: ravi.family.accounts.first.id,
+      person: ravi.family.me!.id,
+      month: '2026-12',
+      parts: const [Part('groceries.vegetables', 500)],
+    );
+    await ravi.sync.run();
+    final report = google.tab('Report');
+    expect(report.length, 60);
+    expect(report.any((r) => r[0] == 'Groceries' && r[1] == 640 + 500 + 80), true);
+    expect(report.any((r) => r[0] == 'Groceries: Vegetables' && r[1] == 510), true);
+    expect(report.any((r) => r[0] == 'The smaller ones are in the app'), true);
+    expect(google.tab('Spending').last[3], 'Groceries: Vegetables');
+  });
+
   group('logging in again', () {
     Future<List<FoundFamily>> again(Phone p) async {
       await p.sync.rest();

@@ -6,27 +6,14 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart' hide Category;
 
+import 'categories.dart';
 import 'money.dart';
 import 'records.dart';
 import 'store.dart';
 
-const _categories = {
-  'groceries': 'Groceries', 'eating': 'Eating out', 'travel': 'Fuel and travel', //
-  'school': 'School', 'health': 'Health', 'clothes': 'Clothes and gifts',
-  'bills': 'Bills',
-  'rent': 'Rent and loan interest',
-  'home': 'Home and repairs',
-  'fun': 'Fun and trips',
-  'other': 'Something else',
-};
-const _incomes = {
-  'salary': 'Salary',
-  'pension': 'Pension',
-  'bonus': 'Bonus',
-  'interest': 'Interest',
-  'rentin': 'Rent received',
-  'otherin': 'Other income',
-};
+/// The time given to the categories every book starts with. Being older than
+/// anything a person did, they never undo a new name or a removal.
+const _builtInAt = 1;
 
 /// What the family used from one month's budget.
 class MonthUse {
@@ -37,8 +24,22 @@ class MonthUse {
   final int? budget;
   int used = 0;
   final byPerson = <String, int>{};
-  final byCategory = <String, int>{};
   int get left => (budget ?? 0) - used;
+}
+
+/// What went to one category, and to each sub-category in it.
+class Spent {
+  Spent(this.category);
+  final String category;
+  int amount = 0;
+  final _subs = <String, int>{};
+
+  /// The largest first. The empty id is what has no sub-category; it is last.
+  List<(String, int)> get subs => [for (final e in _subs.entries) (e.key, e.value)]
+    ..sort((a, b) {
+      if (a.$1.isEmpty != b.$1.isEmpty) return a.$1.isEmpty ? 1 : -1;
+      return b.$2.compareTo(a.$2);
+    });
 }
 
 class Family extends ChangeNotifier {
@@ -61,6 +62,7 @@ class Family extends ChangeNotifier {
       _all[r.tab]![r.id] = r;
     }
     _settings = await store.allSettings();
+    if (started) await addBuiltIn();
     notifyListeners();
   }
 
@@ -81,7 +83,10 @@ class Family extends ChangeNotifier {
   Iterable<Rec> _live(Tab t) => _all[t]!.values.where((r) => !r.removed);
   Rec? find(Tab t, String id) => _all[t]![id];
   Iterable<Rec> all(Tab t) => _all[t]!.values;
-  int get unsent => _all.values.expand((m) => m.values).where((r) => !r.sent).length;
+
+  /// What a person typed here and the family can't see yet.
+  int get unsent =>
+      _all.values.expand((m) => m.values).where((r) => !r.sent && r.at > _builtInAt).length;
 
   Member? get me {
     final r = find(Tab.lists, setting('me'));
@@ -93,10 +98,28 @@ class Family extends ChangeNotifier {
       if (r.text('type') == 'Member') Member(r),
   ]..sort((a, b) => a.r.number('order').compareTo(b.r.number('order')));
 
-  List<Category> categories({required bool income}) => [
+  Iterable<Category> get _categories => [
     for (final r in _live(Tab.lists))
-      if (r.text('type') == 'Category' && Category(r).isIncome == income) Category(r),
+      if (r.text('type') == 'Category') Category(r),
   ]..sort((a, b) => a.r.number('order').compareTo(b.r.number('order')));
+
+  static const _last = {'other', 'otherin'};
+
+  /// Without the sub-categories. "Something else" always comes last.
+  List<Category> categories({required bool income}) {
+    final all = _categories.where((c) => c.isIncome == income && c.under.isEmpty);
+    return [...all.where((c) => !_last.contains(c.id)), ...all.where((c) => _last.contains(c.id))];
+  }
+
+  List<Category> subCategories(String of) => [..._categories.where((c) => c.under == of)];
+
+  /// The category [id] belongs to: itself, unless it is a sub-category.
+  String mainOf(String id) {
+    final r = find(Tab.lists, id);
+    if (r == null || r.text('type') != 'Category') return id;
+    final under = Category(r).under;
+    return under.isEmpty || find(Tab.lists, under) == null ? id : under;
+  }
 
   List<Account> get accounts =>
       [for (final r in _live(Tab.accounts)) Account(r)]
@@ -114,12 +137,35 @@ class Family extends ChangeNotifier {
   String nameOf(Tab t, String id) => find(t, id)?.text('name') ?? '';
   String person(String id) => id == everyone ? 'Everyone' : nameOf(Tab.lists, id);
   String category(String id) => nameOf(Tab.lists, id);
+
+  /// "Groceries: Vegetables"
+  String categoryInFull(String id) {
+    final main = mainOf(id);
+    return main == id ? category(id) : '${category(main)}: ${category(id)}';
+  }
+
   String account(String id) => nameOf(Tab.accounts, id);
 
   String titleOf(Entry e) {
     if (e.what.isNotEmpty) return e.what;
-    if (e.isTransfer) return 'Transfer';
+    if (e.isTransfer) return _moveName(e);
     return e.parts.map((p) => category(p.category)).join(' and ');
+  }
+
+  String _moveName(Entry e) {
+    AccountType? type(String id) => switch (find(Tab.accounts, id)) {
+      final r? => Account(r).type,
+      null => null,
+    };
+    final a = type(e.from), b = type(e.to);
+    if (a == AccountType.lent) return '${account(e.from)} paid back';
+    return switch (b) {
+      AccountType.lent => 'Lent to ${account(e.to)}',
+      AccountType.card => 'Card bill paid',
+      AccountType.loan => 'Loan paid',
+      AccountType.cash when a == AccountType.bank || a == AccountType.card => 'Cash withdrawn',
+      _ => 'Transfer',
+    };
   }
 
   String countsIn(String month) =>
@@ -150,11 +196,31 @@ class Family extends ChangeNotifier {
       if (e.month != month) continue;
       u.used += e.amount;
       u.byPerson.update(e.person, (n) => n + e.amount, ifAbsent: () => e.amount);
-      for (final p in e.parts) {
-        u.byCategory.update(p.category, (n) => n + p.amount, ifAbsent: () => p.amount);
-      }
     }
     return u;
+  }
+
+  /// Where [month]'s budget went, the largest first. For one person with [who].
+  List<Spent> spentOn(String month, {String who = ''}) {
+    final all = <String, Spent>{};
+    for (final r in _live(Tab.spending)) {
+      final e = Entry(r);
+      if (e.month != month || who.isNotEmpty && e.person != who) continue;
+      for (final p in e.parts) {
+        if (p.amount == 0) continue;
+        final main = mainOf(p.category), s = all.putIfAbsent(main, () => Spent(main));
+        s.amount += p.amount;
+        s._subs.update(
+          p.category == main ? '' : p.category,
+          (n) => n + p.amount,
+          ifAbsent: () => p.amount,
+        );
+      }
+    }
+    return all.values.toList()..sort((a, b) {
+      final d = b.amount.compareTo(a.amount);
+      return d != 0 ? d : category(a.category).compareTo(category(b.category));
+    });
   }
 
   /// What is left for each remaining day of this month, today included.
@@ -191,6 +257,7 @@ class Family extends ChangeNotifier {
 
   bool get canSetBudget => me?.isAdult ?? false;
   bool get canInvite => me?.isAdmin ?? false;
+  bool get canSetCategories => me?.isAdult ?? false;
 
   /// People change only their own entries. An adult also looks after the
   /// entries of someone who has no phone.
@@ -257,7 +324,6 @@ class Family extends ChangeNotifier {
 
   /// The first person becomes the admin. Works before any Google login.
   Future<void> start(String name, {String email = ''}) async {
-    var n = 0;
     final admin = _new(Tab.lists, {
       'type': 'Member',
       'name': name.trim(),
@@ -266,19 +332,105 @@ class Family extends ChangeNotifier {
       'joined': 'yes',
       'order': 0, //
     });
-    Rec cat(String id, String name, String use) => Rec(
+    await set('me', admin.id);
+    await addBuiltIn();
+    await _save([Rec(admin.tab, admin.id, admin.v, at: admin.at, by: admin.id)]);
+  }
+
+  // ---- categories ----
+
+  static String _use(String under) => under.isEmpty ? 'Spending' : 'Under $under';
+
+  /// Adds the categories this book does not have yet, such as after an
+  /// update. They are the same on every phone, so it does not matter if two
+  /// phones add them. Returns what was added.
+  Future<List<Rec>> addBuiltIn() async {
+    var n = 0;
+    Rec cat(String id, String name, String use, {String under = ''}) => Rec(
       Tab.lists,
       id,
-      {'type': 'Category', 'name': name, 'role': use, 'order': n++},
-      at: _stamp,
-      by: admin.id,
+      {'type': 'Category', 'name': name, 'role': use, 'order': n++, 'joined': under},
+      at: _builtInAt,
+      by: '',
     );
-    await set('me', admin.id);
+    final missing = [
+      for (final c in spendingCategories.entries) cat(c.key, c.value.$1, _use('')),
+      for (final c in incomeCategories.entries) cat(c.key, c.value, 'Income'),
+      for (final c in spendingCategories.entries)
+        for (final s in c.value.$2.entries)
+          cat('${c.key}.${s.key}', s.value, _use(c.value.$1), under: c.key),
+    ].where((r) => find(Tab.lists, r.id) == null).toList();
+    if (missing.isEmpty) return missing;
+    await store.put(missing);
+    for (final r in missing) {
+      _all[r.tab]![r.id] = r;
+    }
+    notifyListeners();
+    return missing;
+  }
+
+  /// These signs part the words in the sheet and in what Gemini writes.
+  static String _clean(String name) =>
+      name.replaceAll(RegExp(r'[|:]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  Iterable<Rec> _named(String name, String under, bool income) => _all[Tab.lists]!.values.where(
+    (r) =>
+        r.text('type') == 'Category' &&
+        Category(r).isIncome == income &&
+        Category(r).under == under &&
+        r.text('name').toLowerCase() == name.toLowerCase(),
+  );
+
+  /// Adds a category, or a sub-category of [under]. Income has only
+  /// categories. Returns what is wrong, in words, or null when it worked.
+  Future<String?> addCategory(String name, {String under = '', bool income = false}) async {
+    if (!canSetCategories) throw StateError('Only adults');
+    name = _clean(name);
+    if (name.isEmpty) return 'Type a name first.';
+    final same = _named(name, under, income).toList();
+    if (same.any((r) => !r.removed)) return '$name is already there.';
+    if (same.isNotEmpty) {
+      // It was removed before: bring it back with its old entries.
+      await _save([
+        same.first.change({'name': name}, now: _stamp, by: setting('me'), removed: false),
+      ]);
+      return null;
+    }
+    final last = _categories.fold(0, (n, c) => max(n, c.r.number('order')));
     await _save([
-      Rec(admin.tab, admin.id, admin.v, at: admin.at, by: admin.id),
-      for (final c in _categories.entries) cat(c.key, c.value, 'Spending'),
-      for (final c in _incomes.entries) cat(c.key, c.value, 'Income'),
+      _new(Tab.lists, {
+        'type': 'Category', 'name': name, 'role': income ? 'Income' : _use(category(under)),
+        'order': last + 1, 'joined': under, //
+      }),
     ]);
+    return null;
+  }
+
+  Future<String?> renameCategory(Category c, String name) async {
+    if (!canSetCategories) throw StateError('Only adults');
+    name = _clean(name);
+    if (name.isEmpty) return 'Type a name first.';
+    if (name == c.name) return null;
+    if (_named(name, c.under, c.isIncome).any((r) => !r.removed && r.id != c.id)) {
+      return '$name is already there.';
+    }
+    await _save([
+      c.r.change({'name': name}, now: _stamp, by: setting('me')),
+      // The sheet says "Under Groceries" next to each sub-category.
+      for (final s in subCategories(c.id))
+        s.r.change({'role': _use(name)}, now: _stamp, by: setting('me')),
+    ]);
+    return null;
+  }
+
+  /// Nobody can choose it any more. Entries that have it keep its name.
+  Future<String?> removeCategory(Category c) async {
+    if (!canSetCategories) throw StateError('Only adults');
+    if (c.under.isEmpty && categories(income: c.isIncome).length == 1) {
+      return 'Keep at least one category.';
+    }
+    await _save([c.r.change({}, now: _stamp, by: setting('me'), removed: true)]);
+    return null;
   }
 
   Future<void> setBudget(String month, int amount) async {
@@ -367,7 +519,7 @@ class Family extends ChangeNotifier {
 
   String _ownMonth(Entry e) => monthKey(e.date);
   String _catNames(Entry e) =>
-      e.isTransfer ? '' : e.parts.map((p) => category(p.category)).join(' and ');
+      e.isTransfer ? '' : e.parts.map((p) => categoryInFull(p.category)).join(' and ');
 
   Future<void> removeEntry(Entry e) async {
     if (!canChange(e)) throw StateError('Only their own entries');
@@ -392,6 +544,22 @@ class Family extends ChangeNotifier {
       'date': dayKey(now()), 'order': accounts.length, //
     }),
   ]);
+
+  /// Someone outside the family who borrows from us. Returns their account; it
+  /// is the one already there if the name is. It starts at nothing and counts
+  /// every entry, also one with a date before today.
+  Future<String> addBorrower(String name, String whose) async {
+    name = name.trim();
+    for (final a in accounts) {
+      if (a.type == AccountType.lent && a.name.toLowerCase() == name.toLowerCase()) return a.id;
+    }
+    final r = _new(Tab.accounts, {
+      'name': name, 'type': AccountType.lent.name, 'person': whose, 'opening': 0,
+      'date': '2000-01-01', 'order': accounts.length, //
+    });
+    await _save([r]);
+    return r.id;
+  }
 
   /// Moves the opening balance so that the balance today is what was typed.
   Future<void> changeAccount(

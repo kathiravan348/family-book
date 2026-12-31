@@ -72,6 +72,9 @@ class TestPhone {
     await t.pumpAndSettle();
   }
 
+  /// One minute passes, so that the next entry is newer than the last.
+  void later() => now = now.add(const Duration(minutes: 1));
+
   /// Takes the app away, so that nothing keeps running after the test.
   Future<void> close(WidgetTester t) async {
     await t.pumpWidget(const SizedBox());
@@ -138,16 +141,16 @@ class TestPhone {
     await income(grandpa, 14000, 'pension', 'Grandpa\'s bank');
     void at(int day) => now = DateTime(2026, 12, day, 10);
     at(4);
-    await spend('Priya', 4, 18000, 'school', 'School fees', 'Priya\'s bank', forWhom: 'Anu');
+    await spend('Priya', 4, 18000, 'school.fees', 'School fees', 'Priya\'s bank', forWhom: 'Anu');
     at(5);
     await spend('Ravi', 5, 13940, 'bills', 'Bills for December', 'Ravi\'s bank');
     at(9);
     await spend('Priya', 9, 9310, 'groceries', 'Monthly groceries', 'Priya\'s bank');
-    await spend('Grandpa', 9, 2750, 'health', 'Doctor', 'Grandpa\'s bank');
-    await spend('Anu', 9, 1530, 'clothes', 'Sports shoes', 'Cash');
+    await spend('Grandpa', 9, 2750, 'health.doctor', 'Doctor', 'Grandpa\'s bank');
+    await spend('Anu', 9, 1530, 'clothes.shoes', 'Sports shoes', 'Cash');
     at(12);
-    await spend('Ravi', 12, 1200, 'eating', 'Dinner out', 'Credit card');
-    await spend('Anu', 12, 120, 'eating', 'Snacks', 'Cash');
+    await spend('Ravi', 12, 1200, 'eating.restaurant', 'Dinner out', 'Credit card');
+    await spend('Anu', 12, 120, 'eating.tea', 'Snacks', 'Cash');
     at(15);
     await f.addEntry(
       kind: 'Transfer',
@@ -174,7 +177,7 @@ class TestPhone {
       'split': writeParts(const [Part('groceries', 2300), Part('clothes', 1200)]),
     });
     at(17);
-    await spend('Grandpa', 17, 1250, 'health', 'Medicine', 'Grandpa\'s bank');
+    await spend('Grandpa', 17, 1250, 'health.medicine', 'Medicine', 'Grandpa\'s bank');
     await f.addEntry(
       kind: 'Transfer',
       amount: 5000,
@@ -186,9 +189,9 @@ class TestPhone {
       month: '2026-12',
     );
     at(18);
-    await spend('Ravi', 18, 1500, 'travel', 'Petrol', 'Credit card');
+    await spend('Ravi', 18, 1500, 'travel.fuel', 'Petrol', 'Credit card');
     now = DateTime(2026, 12, 18, 11);
-    await spend('Priya', 18, 640, 'groceries', 'Vegetables and fruit', 'Cash');
+    await spend('Priya', 18, 640, 'groceries.vegetables', 'Vegetables and fruit', 'Cash');
     assert(f.use('2026-12').used == 53740);
   }
 }

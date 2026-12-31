@@ -6,18 +6,24 @@ Google Sheets in the admin's own Drive. There is no server.
 
 ## Get the app
 
-Newest version: **1.0.2**. Open the file here and tap the download button.
+Newest version: **1.0.3**. Open the file here and tap the download button.
 
 | File | For |
 | --- | --- |
-| [family-book-1.0.2.apk](apk/family-book-1.0.2.apk) | Nearly all phones from recent years |
-| [family-book-1.0.2-old-phones.apk](apk/family-book-1.0.2-old-phones.apk) | Only if the phone says the first one can't be installed |
+| [family-book-1.0.3.apk](apk/family-book-1.0.3.apk) | Nearly all phones from recent years |
+| [family-book-1.0.3-old-phones.apk](apk/family-book-1.0.3-old-phones.apk) | Only if the phone says the first one can't be installed |
 
-Android 8 or newer. It installs over 1.0.1 and keeps your data.
+Android 8 or newer. It installs over 1.0.1 or 1.0.2 and keeps your
+data. Update every phone in the family, so that all of them show the same.
 First time? Follow the [setup guide](docs/setup-guide.md).
 
 ## What changed
 
+- **1.0.3** More categories for expenses and income. Expense categories have
+  sub-categories. You can add, rename and remove them all. Home shows a chart
+  of spending by category that opens to the sub-categories, or the latest
+  spending. A transfer can be a cash withdrawal, money lent, money paid back or
+  money given for good.
 - **1.0.2** After login the app finds the family's sheets by itself and opens
   them. It asks only if it finds none, or more than one.
 - **1.0.1** First version with the permanent key.
@@ -29,6 +35,7 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 - `website/` two small pages Google wants before the login can be published
 - `tools/` starts the virtual phone on the computer
 - `lib/records.dart` what is saved, and the columns of the two Google Sheets
+- `lib/categories.dart` the categories every book starts with
 - `lib/family.dart` totals, and who may change what
 - `lib/store.dart` the copy on the phone (Drift)
 - `lib/google.dart`, `lib/sync.dart` the two family sheets
@@ -37,7 +44,7 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 
 ## Make a new version
 
-1. Raise the number in `pubspec.yaml`, both parts: `1.0.3+4`.
+1. Raise the number in `pubspec.yaml`, both parts: `1.0.4+5`.
 2. `flutter test` (set `PICTURES` to a folder to also save pictures of the screens).
 3. Build, and put each result in `apk/` under its version name:
    - `flutter build apk --release --target-platform android-arm64`

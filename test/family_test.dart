@@ -70,6 +70,76 @@ void main() {
     expect([u.left, f.perDay(u)], [8260, 590]);
   });
 
+  test('sub-categories add up to their category, and to what was used', () async {
+    await spend(300, cat: 'groceries.vegetables');
+    await spend(200, cat: 'groceries.milk');
+    await spend(50);
+    await spend(900, parts: const [Part('groceries.vegetables', 400), Part('pets.vet', 500)]);
+    await spend(70, cat: 'eating', month: outsideBudget);
+    final spent = f.spentOn('2026-12');
+    expect([for (final s in spent) (s.category, s.amount)], [('groceries', 950), ('pets', 500)]);
+    expect(spent.first.subs, [('groceries.vegetables', 700), ('groceries.milk', 200), ('', 50)]);
+    expect(spent.fold(0, (n, s) => n + s.amount), f.use('2026-12').used);
+    expect(f.categoryInFull('groceries.milk'), 'Groceries: Milk and curd');
+    expect(f.categoryInFull('groceries'), 'Groceries');
+  });
+
+  test('every built-in id is there once, and "Something else" is last', () {
+    final mains = f.categories(income: false);
+    expect([mains.length, mains.last.name], [21, 'Something else']);
+    final names = <String>{};
+    for (final c in mains) {
+      final subs = f.subCategories(c.id);
+      expect(subs.map((s) => s.name).toSet().length, subs.length, reason: c.name);
+      names.addAll([c.name, for (final s in subs) '${c.name}: ${s.name}']);
+      expect(subs.every((s) => f.mainOf(s.id) == c.id && !s.isIncome), true);
+    }
+    expect(names.every((n) => !n.contains('|') && n.length < 60), true);
+    final incomes = f.categories(income: true);
+    expect([incomes.length, incomes.last.name], [14, 'Other income']);
+    final ids = [...mains, ...incomes].map((c) => c.id);
+    expect(ids.toSet().length, ids.length);
+  });
+
+  test('a new borrower also counts a loan dated before today, and is there once', () async {
+    final id = await f.addBorrower(' Meena ', f.me!.id);
+    expect(await f.addBorrower('meena', f.me!.id), id);
+    await f.addEntry(
+      kind: 'Transfer',
+      amount: 700,
+      date: DateTime(2026, 11, 2),
+      from: bank.id,
+      to: id, //
+      person: f.me!.id,
+      month: '2026-11',
+    );
+    expect(f.balances()[id], 700);
+    expect([f.titleOf(f.entries.single), f.use('2026-11').used], ['Lent to Meena', 0]);
+  });
+
+  test('own categories: add, no doubles, rename, remove, and bring back', () async {
+    expect(await f.addCategory('  Farm | seeds: '), null);
+    final farm = f.categories(income: false).firstWhere((c) => c.name == 'Farm seeds');
+    expect(await f.addCategory('farm SEEDS'), 'farm SEEDS is already there.');
+    expect(await f.addCategory('   '), 'Type a name first.');
+    expect(await f.addCategory('Water', under: farm.id), null);
+    final water = f.subCategories(farm.id).single;
+    await spend(80, cat: water.id);
+    expect(await f.renameCategory(farm, 'Farm'), null);
+    expect(
+      [f.categoryInFull(water.id), f.subCategories(farm.id).single.r.text('role')],
+      ['Farm: Water', 'Under Farm'],
+    );
+    expect(await f.renameCategory(farm, 'Bills'), 'Bills is already there.');
+    await f.removeCategory(Category(f.find(Tab.lists, farm.id)!));
+    expect(f.categories(income: false).any((c) => c.id == farm.id), false);
+    expect([f.spentOn('2026-12').single.amount, f.categoryInFull(water.id)], [80, 'Farm: Water']);
+    expect(await f.addCategory('Farm'), null);
+    expect(f.categories(income: false).where((c) => c.name == 'Farm').single.id, farm.id);
+    await f.load();
+    expect(f.subCategories(farm.id).single.name, 'Water');
+  });
+
   test('income never makes the budget bigger', () async {
     await f.addEntry(
       kind: 'Income',
@@ -120,7 +190,8 @@ void main() {
   test('a split bill lands in both categories and once in the total', () async {
     await spend(3500, parts: const [Part('groceries', 2300), Part('clothes', 1200)]);
     final u = f.use('2026-12');
-    expect([u.used, u.byCategory['groceries'], u.byCategory['clothes']], [3500, 2300, 1200]);
+    final spent = {for (final s in f.spentOn('2026-12')) s.category: s.amount};
+    expect([u.used, spent['groceries'], spent['clothes']], [3500, 2300, 1200]);
   });
 
   test('a planned big spend can stay outside the budget', () async {

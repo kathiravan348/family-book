@@ -3,6 +3,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../money.dart';
+import 'chart.dart';
 import 'look.dart';
 import 'scope.dart';
 
@@ -21,8 +22,6 @@ class _BudgetPageState extends State<BudgetPage> {
   Widget build(BuildContext context) {
     final f = context.family, now = f.now(), m = month ?? monthKey(now), u = f.use(m);
     final name = monthName(m, now), set = u.budget != null;
-    final cats = u.byCategory.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    final most = cats.isEmpty ? 1 : cats.first.value;
     return Scaffold(
       appBar: AppBar(title: const Text('Budget'), automaticallyImplyLeading: widget.back),
       body: Column(
@@ -90,37 +89,9 @@ class _BudgetPageState extends State<BudgetPage> {
                     icon: Icons.lock_outline,
                   ),
                 const SizedBox(height: 22),
-                Text(
-                  cats.isEmpty ? 'Nothing spent from this budget yet' : 'Where it went',
-                  style: head,
-                ),
-                const SizedBox(height: 6),
-                for (final c in cats)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(child: Text(f.category(c.key), style: mid)),
-                            Text(rupees(c.value), style: money.copyWith(fontSize: 17)),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        ExcludeSemantics(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: c.value / most,
-                              minHeight: 8,
-                              color: C.maroon,
-                              backgroundColor: C.onMaroon,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                const Text('Where it went', style: head),
+                const SizedBox(height: 4),
+                SpendingChart(key: ValueKey(m), month: m),
               ],
             ),
           ),

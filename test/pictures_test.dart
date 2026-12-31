@@ -46,6 +46,18 @@ class Camera {
   }
 }
 
+/// Taps a row of the form that may be scrolled away on a small phone.
+Future<void> reach(WidgetTester t, String what) async {
+  final form = find.byType(ListView).last;
+  await t.drag(form, const Offset(0, 900));
+  await t.pumpAndSettle();
+  for (var i = 0; i < 12 && find.text(what).evaluate().isEmpty; i++) {
+    await t.drag(form, const Offset(0, -60));
+    await t.pumpAndSettle();
+  }
+  await tap(t, what);
+}
+
 void main() {
   setUpAll(loadFonts);
 
@@ -91,6 +103,77 @@ void main() {
       await t.runAsync(trial.family.store.close);
     });
 
+    testWidgets('$kind: categories', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      await p.show(t, size: size, text: text);
+      await tap(t, 'Groceries');
+      await cam.shoot();
+      await tap(t, 'Show all 7 categories');
+      await cam.shoot();
+      await t.ensureVisible(find.text('Latest spending'));
+      await tap(t, 'Latest spending');
+      await cam.shoot();
+      await tap(t, find.byIcon(Icons.add));
+      await keys(t, '100');
+      await tap(t, 'Category');
+      await cam.shoot();
+      await tap(t, 'Groceries');
+      await cam.shoot();
+      await cam.save('$kind-6-categories');
+      cam.shots.clear();
+      await tap(t, 'Add or change categories');
+      await cam.shoot();
+      await tap(t, 'Groceries');
+      await cam.shoot();
+      await tap(t, 'Vegetables');
+      await cam.shoot();
+      await cam.save('$kind-7-change-categories');
+      await p.close(t);
+    });
+
+    testWidgets('$kind: transfers', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      await p.show(t, size: size, text: text);
+      await tap(t, find.byIcon(Icons.add));
+      await tap(t, 'Transfer');
+      await cam.shoot();
+      await tap(t, 'Withdraw cash');
+      await keys(t, '3000');
+      await cam.shoot();
+      await reach(t, 'Kind');
+      await tap(t, 'Lend to someone, it comes back');
+      await reach(t, 'To whom');
+      await cam.shoot();
+      await tap(t, 'Suresh');
+      await cam.shoot();
+      await reach(t, 'Kind');
+      await tap(t, 'Give to someone for good');
+      await cam.shoot();
+      await cam.save('$kind-8-transfers');
+      cam.shots.clear();
+      await reach(t, 'Income');
+      await reach(t, 'Category');
+      await cam.shoot();
+      await tap(t, 'Add or change categories');
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
+      await tap(t, find.byType(BackButton));
+      await tap(t, 'Accounts and income');
+      await t.scrollUntilVisible(
+        find.textContaining('Suresh'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tap(t, find.textContaining('Suresh'));
+      await cam.shoot();
+      await cam.save('$kind-9-income-and-lent');
+      await p.close(t);
+    });
+
     testWidgets('$kind: every day', (t) async {
       final p = TestPhone(), cam = Camera(t, size);
       await p.samples();
@@ -121,7 +204,7 @@ void main() {
       await keys(t, '1200');
       await tap(t, 'Save');
       await cam.shoot();
-      await tap(t, 'Category');
+      await reach(t, 'Category');
       await cam.shoot();
       await tap(t, 'Split this bill');
       await t.enterText(field('Amount').first, '700');

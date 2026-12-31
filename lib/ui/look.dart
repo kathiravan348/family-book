@@ -8,6 +8,9 @@ abstract final class C {
   static const page = Color(0xFFFCFAFB), white = Color(0xFFFFFFFF);
   static const ink = Color(0xFF241019), sub = Color(0xFF67505B), line = Color(0xFFE8DDE2);
   static const maroon = Color(0xFF6A1436), maroon2 = Color(0xFF7F2147), rose = Color(0xFFF7E8ED);
+
+  /// A lighter step of the maroon, for the smaller bars in a chart.
+  static const maroon3 = Color(0xFFA86F88);
   static const pink = Color(0xFFB9839A), onMaroon = Color(0xFFF3D9E2), edge = Color(0xFFCBB6C0);
   static const gold = Color(0xFFF7B32B), goldPale = Color(0xFFFEF1D3);
   static const blue = Color(0xFF1B5E9E), bluePale = Color(0xFFE3EEF8);
@@ -185,6 +188,54 @@ class People extends StatelessWidget {
   );
 }
 
+/// Two or more words side by side; the chosen one is filled.
+class Switcher extends StatelessWidget {
+  const Switcher({super.key, required this.names, required this.at, required this.onPick});
+  final List<String> names;
+  final int at;
+  final ValueChanged<int> onPick;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(color: C.rose, borderRadius: BorderRadius.circular(14)),
+    child: Row(
+      children: [
+        for (final (i, name) in names.indexed)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: i == at,
+              child: Material(
+                color: i == at ? C.maroon : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onPick(i),
+                  child: Container(
+                    height: 48,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: i == at ? C.white : C.maroon,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 /// A small square with a picture in it.
 class Pic extends StatelessWidget {
   const Pic(this.icon, {super.key, this.blue = false});
@@ -347,6 +398,14 @@ const _pics = <String, IconData>{
   'health': Icons.medication_outlined, 'clothes': Icons.checkroom, 'bills': Icons.bolt,
   'rent': Icons.key_outlined, 'home': Icons.home_repair_service_outlined,
   'fun': Icons.celebration_outlined, 'other': Icons.more_horiz,
+  'helpers': Icons.cleaning_services_outlined, 'children': Icons.toys_outlined,
+  'elders': Icons.elderly, 'personal': Icons.content_cut,
+  'festivals': Icons.volunteer_activism_outlined, 'insurance': Icons.shield_outlined,
+  'gadgets': Icons.smartphone, 'taxes': Icons.account_balance_outlined, 'pets': Icons.pets,
+  'people': Icons.handshake_outlined, 'businessin': Icons.storefront_outlined,
+  'sidework': Icons.work_outline, 'farmin': Icons.agriculture_outlined,
+  'dividend': Icons.trending_up, 'giftin': Icons.redeem, 'refund': Icons.undo,
+  'sold': Icons.sell_outlined, 'benefit': Icons.school_outlined,
   'salary': Icons.payments_outlined, 'pension': Icons.elderly, 'bonus': Icons.card_giftcard,
   'interest': Icons.percent, 'rentin': Icons.house_outlined, 'otherin': Icons.add_card,
 };

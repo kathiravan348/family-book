@@ -129,6 +129,8 @@ class Syncer extends ChangeNotifier {
     unreadable = plans.values.fold(0, (n, p) => n + p.unreadable);
     await family.take([for (final p in plans.values) ...p.take]);
     await family.markSent([for (final p in plans.values) ...p.done]);
+    // Only now is it known which categories the family's sheet does not have.
+    plans[Tab.lists]!.add.addAll(await family.addBuiltIn());
 
     var sentAny = false;
     for (final b in Book.values) {
@@ -176,19 +178,21 @@ class Syncer extends ChangeNotifier {
     'monthName' => r.text('month') == outsideBudget ? 'Not in the budget' : '',
     'typeName' => Account(r).type.title,
     'categoryName' when Entry(r).isTransfer => '',
-    'categoryName' when Entry(r).parts.length == 1 => family.category(
+    'categoryName' when Entry(r).parts.length == 1 => family.categoryInFull(
       Entry(r).parts.single.category,
     ),
     'categoryName' => Entry(
       r,
-    ).parts.map((p) => '${family.category(p.category)} ${p.amount}').join(', '),
+    ).parts.map((p) => '${family.categoryInFull(p.category)} ${p.amount}').join(', '),
     _ => '',
   };
+
+  static const _reportRows = 60;
 
   /// Ready totals for Gemini to read. Budget only: no balances, no income.
   Future<void> _writeReport() async {
     final now = family.now(), month = monthKey(now), u = family.use(month);
-    final cats = u.byCategory.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final spent = family.spentOn(month);
     final rows = <List<Object>>[
       ['Report for', monthAndYear(month)],
       ['Budget', u.budget ?? 'Not set'],
@@ -198,12 +202,28 @@ class Syncer extends ChangeNotifier {
       ['Last update', '${clock(now)} ${now.year}'],
       ['', ''],
       ['Spent by category', ''],
-      for (final c in cats) [family.category(c.key), c.value],
+      for (final s in spent) [family.category(s.category), s.amount],
       ['', ''],
       ['Spent by person', ''],
       for (final m in family.members) [m.name, u.byPerson[m.id] ?? 0],
     ];
-    while (rows.length < 60) {
+    final subs = [
+      for (final s in spent)
+        for (final (id, n) in s.subs)
+          if (id.isNotEmpty) (family.categoryInFull(id), n),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    // The whole report stays within the rows it always had: an earlier version
+    // on another phone clears only those.
+    final room = _reportRows - rows.length - 2;
+    if (subs.isNotEmpty && room > 1) {
+      rows.addAll([
+        ['', ''],
+        ['Spent by sub-category', ''],
+        for (final (name, n) in subs.take(subs.length > room ? room - 1 : room)) [name, n],
+        if (subs.length > room) ['The smaller ones are in the app', ''],
+      ]);
+    }
+    while (rows.length < _reportRows) {
       rows.add(['', '']);
     }
     await sheets.overwrite(_id(Book.budget), {'Report!A1:B${rows.length}': rows});

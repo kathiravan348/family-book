@@ -56,7 +56,7 @@ class _EntryRowState extends State<EntryRow> {
         child: Row(
           children: [
             Pic(
-              e.isTransfer ? Icons.swap_horiz : picFor(e.parts.first.category),
+              e.isTransfer ? Icons.swap_horiz : picFor(f.mainOf(e.parts.first.category)),
               blue: !e.isExpense,
             ),
             const SizedBox(width: 12),
@@ -107,7 +107,7 @@ class _EntriesPageState extends State<EntriesPage> {
           (e) =>
               (who.isEmpty || e.person == who) &&
               (q.isEmpty ||
-                  '${f.titleOf(e)} ${aboutEntry(f, e)} ${e.isTransfer ? '' : e.parts.map((p) => f.category(p.category)).join(' ')} ${e.isIncome ? '' : e.amount}'
+                  '${f.titleOf(e)} ${aboutEntry(f, e)} ${e.isTransfer ? '' : e.parts.map((p) => f.categoryInFull(p.category)).join(' ')} ${e.isIncome ? '' : e.amount}'
                       .toLowerCase()
                       .contains(q)),
         )
@@ -197,6 +197,50 @@ class _EntriesPageState extends State<EntriesPage> {
   }
 }
 
+/// What one category's total in the chart is made of.
+class CategoryEntriesPage extends StatelessWidget {
+  const CategoryEntriesPage({
+    super.key,
+    required this.month,
+    required this.category,
+    required this.who,
+  });
+  final String month, category, who;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = context.family;
+    final list = f.entries
+        .where(
+          (e) =>
+              e.isExpense &&
+              e.month == month &&
+              (who.isEmpty || e.person == who) &&
+              e.parts.any((p) => p.amount > 0 && f.mainOf(p.category) == category),
+        )
+        .toList();
+    final total = f
+        .spentOn(month, who: who)
+        .where((s) => s.category == category)
+        .fold(0, (n, s) => n + s.amount);
+    return Scaffold(
+      appBar: AppBar(title: Text(f.category(category))),
+      body: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        itemCount: list.length + 1,
+        itemBuilder: (_, i) => i > 0
+            ? EntryRow(list[i - 1], key: ValueKey(list[i - 1].id))
+            : Text(
+                '${rupees(total)} from the ${monthName(month, f.now())} budget'
+                '${who.isEmpty ? '' : ', by ${f.person(who)}'}'
+                '${list.any((e) => e.parts.length > 1) ? '. A split bill shows its whole amount here' : ''}',
+                style: const TextStyle(fontSize: 16, color: C.sub),
+              ),
+      ),
+    );
+  }
+}
+
 /// One entry, with its split and what was changed.
 class EntryPage extends StatelessWidget {
   const EntryPage(this.tab, this.id, {super.key});
@@ -261,7 +305,10 @@ class EntryPage extends StatelessWidget {
                     Icon(Icons.square_rounded, size: 14, color: colors[i % colors.length]),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(f.category(p.category), style: const TextStyle(fontSize: 17)),
+                      child: Text(
+                        f.categoryInFull(p.category),
+                        style: const TextStyle(fontSize: 17),
+                      ),
                     ),
                     Text(rupees(p.amount), style: money.copyWith(fontSize: 17)),
                   ],
@@ -269,7 +316,8 @@ class EntryPage extends StatelessWidget {
               ),
             const SizedBox(height: 10),
           ],
-          if (!split && !e.isTransfer) FieldRow('Category', f.category(e.parts.single.category)),
+          if (!split && !e.isTransfer)
+            FieldRow('Category', f.categoryInFull(e.parts.single.category)),
           FieldRow('Date', longDay(e.date, now)),
           if (e.isExpense) ...[
             FieldRow('Paid by', f.person(e.person)),

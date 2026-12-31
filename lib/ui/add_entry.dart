@@ -1,18 +1,42 @@
 library;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Tab;
 
 import '../family.dart';
 import '../money.dart';
 import '../records.dart';
 import 'accounts.dart';
+import 'categories.dart';
 import 'look.dart';
 import 'scope.dart';
 
+/// The ways money leaves or comes that are not simply bought or earned.
+enum Way {
+  cash('Withdraw cash', Icons.atm),
+  lend('Lend to someone, it comes back', Icons.handshake_outlined),
+  back('Someone paid us back', Icons.undo),
+  give('Give to someone for good', Icons.volunteer_activism_outlined),
+  move('Between our own accounts', Icons.swap_horiz),
+
+  /// Lent before, and now it is clear that it does not come back.
+  lost('', Icons.block);
+
+  const Way(this.title, this.icon);
+  final String title;
+  final IconData icon;
+
+  /// Gone for good, so it is an expense and not a transfer.
+  bool get isSpent => this == give || this == lost;
+}
+
 /// Adds an entry, or changes [old].
 class AddEntryPage extends StatefulWidget {
-  const AddEntryPage({super.key, this.old});
+  const AddEntryPage({super.key, this.old, this.way = Way.move, this.borrower = ''});
   final Entry? old;
+
+  /// Starts with this kind of transfer, for the account [borrower].
+  final Way way;
+  final String borrower;
   @override
   State<AddEntryPage> createState() => _AddEntryPageState();
 }
@@ -21,6 +45,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
   String kind = 'Expense';
   int amount = 0;
   List<Part> parts = const [];
+  Way way = Way.move;
   String from = '', to = '', person = '', forWhom = everyone, what = '';
 
   /// Null means the month of the date, which is nearly always right.
@@ -52,6 +77,16 @@ class _AddEntryPageState extends State<AddEntryPage> {
     final e = widget.old;
     if (e == null) {
       _fresh();
+      if (widget.borrower.isNotEmpty) {
+        kind = 'Transfer';
+        _setWay(widget.way);
+        from = widget.borrower;
+        final owed = f.balances()[from] ?? 0;
+        if (widget.way == Way.lost && owed > 0) {
+          amount = owed;
+          parts = [for (final p in parts) Part(p.category, owed)];
+        }
+      }
       return;
     }
     kind = e.kind;
@@ -76,6 +111,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
     forWhom = everyone;
     person = f.me!.id;
     saved = null;
+    if (way.isSpent || widget.borrower.isNotEmpty) {
+      kind = 'Expense';
+      way = Way.move;
+    }
     _defaults();
   }
 
@@ -94,22 +133,63 @@ class _AddEntryPageState extends State<AddEntryPage> {
           .id;
     }
 
-    from = pick(
-      'last$kind',
-      (a) => kind == 'Transfer' ? a.type != AccountType.loan : a.type.canPay,
-    );
-    to = kind == 'Income'
-        ? pick('lastInto', (a) => a.type == AccountType.bank || a.type == AccountType.cash)
+    from = switch (way) {
+      Way.back || Way.lost => '',
+      Way.cash => pick('lastCashFrom', _canGiveCash),
+      Way.lend => pick('lastExpense', _pays),
+      _ => pick(
+        'last$kind',
+        (a) => kind == 'Transfer'
+            ? a.type != AccountType.loan && a.type != AccountType.lent
+            : a.type.canPay,
+      ),
+    };
+    to = kind == 'Income' || way == Way.back
+        ? pick('lastInto', _holds)
+        : way == Way.cash
+        ? pick('lastCashTo', (a) => a.type == AccountType.cash)
         : '';
   }
 
-  void _setKind(String k) => setState(() {
-    kind = k;
-    parts = const [];
-    month = null;
-    person = f.me!.id;
+  static bool _pays(Account a) => a.type.canPay;
+  static bool _holds(Account a) => a.type == AccountType.bank || a.type == AccountType.cash;
+  static bool _canGiveCash(Account a) => a.type == AccountType.bank || a.type == AccountType.card;
+
+  void _setKind(String k) {
+    setState(() {
+      kind = k;
+      way = Way.move;
+      parts = const [];
+      month = null;
+      person = f.me!.id;
+      _defaults();
+    });
+    if (k == 'Transfer') _chooseWay();
+  }
+
+  Future<void> _chooseWay() async {
+    final got = await choose<Way>(context, 'What kind of transfer?', [
+      for (final w in Way.values)
+        if (w.title.isNotEmpty) (w, w.title, w.icon),
+    ], now: way);
+    if (got != null && mounted) setState(() => _setWay(got));
+  }
+
+  void _setWay(Way w) {
+    way = w;
+    if (w.isSpent) {
+      kind = 'Expense';
+      final c = [
+        if (w == Way.lost) 'people.notback',
+        'people',
+      ].where((id) => f.find(Tab.lists, id)?.removed == false).firstOrNull;
+      parts = c == null ? const [] : [Part(c, amount)];
+      // It did not use the budget when it was lent. It should not take a big
+      // bite out of this month either, unless the person wants that.
+      month = w == Way.lost ? outsideBudget : null;
+    }
     _defaults();
-  });
+  }
 
   void _type(String k) => setState(() {
     final s = k == '<' ? '$amount'.substring(0, '$amount'.length - 1) : '$amount$k';
@@ -121,7 +201,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   String get _splitSays => switch (parts.length) {
     0 => 'Choose one',
-    1 => f.category(parts.single.category),
+    1 => f.categoryInFull(parts.single.category),
     _ => parts.map((p) => '${f.category(p.category)} ${rupees(p.amount)}').join(', '),
   };
 
@@ -134,6 +214,8 @@ class _AddEntryPageState extends State<AddEntryPage> {
         return 'The split does not add up to ${rupees(amount)}. Tap Category to correct it.';
       }
     }
+    if (way == Way.lend && to.isEmpty) return 'Choose who gets the money.';
+    if (way == Way.back && from.isEmpty) return 'Choose who paid back.';
     if (kind == 'Income' ? to.isEmpty : from.isEmpty) return 'Choose an account.';
     if (kind == 'Transfer' && to.isEmpty) return 'Choose where the money went.';
     if (kind == 'Transfer' && from == to) return 'From and To are the same account.';
@@ -142,7 +224,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   String get _hint {
     if (kind == 'Income') return 'Income goes to accounts. The budget does not grow.';
-    if (kind == 'Transfer') return 'Moving money is not spending. The budget does not change.';
+    if (kind == 'Transfer') return _aboutMove(way);
     if (month == outsideBudget) {
       return 'The ${monthName(monthKey(date), f.now())} budget does not change';
     }
@@ -151,16 +233,27 @@ class _AddEntryPageState extends State<AddEntryPage> {
     final old = widget.old;
     final before = old != null && old.isExpense && old.month == inMonth ? old.amount : 0;
     final left = u.left + before - amount;
-    return left < 0
+    final after = left < 0
         ? '${rupees(left.abs())} over the $name budget'
         : '${rupees(left)} left in the budget after this';
+    return way == Way.give ? 'Given for good counts as spending. $after' : after;
   }
+
+  static String _aboutMove(Way w) => switch (w) {
+    Way.cash => 'Cash is still your money. The budget changes only when you spend it.',
+    Way.lend => 'It is still your money, so the budget does not change.',
+    Way.back => 'Your own money came back. It is not income, and the budget does not change.',
+    _ => 'Moving money is not spending. The budget does not change.',
+  };
 
   Future<void> _save() async {
     final missing = _missing;
     if (missing != null) return setState(() => wrong = missing);
     if (saving) return;
     saving = true;
+    if (way == Way.give && what.isNotEmpty && !what.toLowerCase().startsWith('given')) {
+      what = 'Given to $what';
+    }
     final old = widget.old, nav = Navigator.of(context);
     if (old != null) {
       await f.changeEntry(old, {
@@ -184,9 +277,13 @@ class _AddEntryPageState extends State<AddEntryPage> {
       month: inMonth,
       parts: parts,
     );
-    if (kind == 'Income') {
-      await f.set('lastInto', to);
-    } else {
+    if (kind == 'Income' || way == Way.back) await f.set('lastInto', to);
+    if (way == Way.cash) {
+      await f.set('lastCashFrom', from);
+      await f.set('lastCashTo', to);
+    } else if (way == Way.lend) {
+      await f.set('lastExpense', from);
+    } else if (kind != 'Income' && way != Way.back && way != Way.lost) {
       await f.set('last$kind', from);
     }
     saving = false;
@@ -196,25 +293,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
   // ---- choosing ----
 
   Future<void> _category() async {
-    final income = kind == 'Income';
-    final got = await choose<String>(
-      context,
-      income ? 'What kind of income?' : 'What was it for?',
-      [for (final c in f.categories(income: income)) (c.id, c.name, picFor(c.id))],
-      now: parts.length == 1 ? parts.single.category : null,
-      below: [
-        if (!income) ...[
-          const SizedBox(height: 10),
-          Builder(
-            builder: (c) => OutlinedButton.icon(
-              onPressed: () => Navigator.pop(c, '+split'),
-              icon: const Icon(Icons.call_split),
-              label: const Text('Split this bill'),
-            ),
-          ),
-        ],
-      ],
-    );
+    final now = parts.length == 1 ? parts.single.category : null;
+    final got = kind == 'Income'
+        ? await pickCategory(context, 'What kind of income?', now: now, income: true)
+        : await pickCategory(context, 'What was it for?', now: now, split: true);
     if (got == null || !mounted) return;
     if (got != '+split') return setState(() => parts = [Part(got, amount)]);
     if (amount == 0) return setState(() => wrong = 'Type the whole amount first, then split it.');
@@ -266,6 +348,38 @@ class _AddEntryPageState extends State<AddEntryPage> {
     if (made.isNotEmpty) setState(() => put(made.first.id));
   }
 
+  /// Someone outside the family who owes us money, or will.
+  Future<void> _borrower(String title, String now, void Function(String) put) async {
+    final list = f.accounts.where((a) => a.type == AccountType.lent).toList();
+    final got = await choose<String>(
+      context,
+      title,
+      [for (final a in list) (a.id, a.name, picForAccount(a.type))],
+      now: now,
+      below: [
+        if (list.isEmpty && !f.canSetBudget)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Nobody is here yet. Ask an adult to add this person.', style: mid),
+          ),
+        if (f.canSetBudget)
+          Builder(
+            builder: (c) => TextButton.icon(
+              onPressed: () => Navigator.pop(c, '+new'),
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Add a person'),
+            ),
+          ),
+      ],
+    );
+    if (got == null || !mounted) return;
+    if (got != '+new') return setState(() => put(got));
+    final name = await _ask('Their name', '', max: 30);
+    if (name == null || name.isEmpty || !mounted) return;
+    final id = await f.addBorrower(name, person);
+    if (mounted) setState(() => put(id));
+  }
+
   Future<void> _person(
     String title,
     List<(String, String, IconData?)> who,
@@ -302,7 +416,12 @@ class _AddEntryPageState extends State<AddEntryPage> {
   }
 
   Future<void> _note() async {
-    final box = TextEditingController(text: what);
+    final got = await _ask(way == Way.give ? 'Their name' : 'Shop or note', what);
+    if (got != null) setState(() => what = got);
+  }
+
+  Future<String?> _ask(String label, String start, {int max = 60}) async {
+    final box = TextEditingController(text: start);
     final got = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -315,11 +434,11 @@ class _AddEntryPageState extends State<AddEntryPage> {
               TextField(
                 controller: box,
                 autofocus: true,
-                maxLength: 60,
+                maxLength: max,
                 textCapitalization: TextCapitalization.sentences,
                 onSubmitted: (s) => Navigator.pop(c, s),
                 style: const TextStyle(fontSize: 18),
-                decoration: const InputDecoration(labelText: 'Shop or note'),
+                decoration: InputDecoration(labelText: label),
               ),
               const SizedBox(height: 10),
               FilledButton(onPressed: () => Navigator.pop(c, box.text), child: const Text('Done')),
@@ -328,19 +447,19 @@ class _AddEntryPageState extends State<AddEntryPage> {
         ),
       ),
     );
-    if (got != null) setState(() => what = got.trim());
+    return got?.trim();
   }
 
   @override
   Widget build(BuildContext context) {
     final now = f.now(), editing = widget.old != null;
     if (saved != null) return _done(saved!);
-    bool pays(Account a) => a.type.canPay;
-    bool holds(Account a) => a.type == AccountType.bank || a.type == AccountType.cash;
     String acc(String id) => id.isEmpty ? 'Choose one' : f.account(id);
     final names = [for (final m in f.canAddFor) (m.id, m.name, null as IconData?)];
 
     final fields = [
+      if (way == Way.give)
+        FieldRow('To whom', what.isEmpty ? 'Their name' : what, onTap: _note, faded: what.isEmpty),
       if (kind != 'Transfer')
         FieldRow('Category', _splitSays, onTap: _category, faded: parts.isEmpty),
       if (kind == 'Expense') ...[
@@ -348,7 +467,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
         FieldRow(
           'Paid from',
           acc(from),
-          onTap: () => _account('Paid from', from, pays, (s) => from = s),
+          onTap: way == Way.lost ? null : () => _account('Paid from', from, _pays, (s) => from = s),
           faded: from.isEmpty,
         ),
         if (names.length > 1)
@@ -378,7 +497,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
         FieldRow(
           'Into',
           acc(to),
-          onTap: () => _account('Into which account?', to, holds, (s) => to = s),
+          onTap: () => _account('Into which account?', to, _holds, (s) => to = s),
           faded: to.isEmpty,
         ),
         if (names.length > 1)
@@ -389,21 +508,39 @@ class _AddEntryPageState extends State<AddEntryPage> {
           ),
         FieldRow('For month', monthName(inMonth, now), onTap: _month),
       ] else ...[
+        if (!editing) FieldRow('Kind', way.title, onTap: _chooseWay),
         FieldRow(
-          'From',
+          way == Way.back ? 'Who' : 'From',
           acc(from),
-          onTap: () => _account('From which account?', from, (_) => true, (s) => from = s),
+          onTap: way == Way.back
+              ? () => _borrower('Who paid back?', from, (s) => from = s)
+              : () => _account('From which account?', from, switch (way) {
+                  Way.cash => _canGiveCash,
+                  Way.lend => _pays,
+                  _ => (_) => true,
+                }, (s) => from = s),
           faded: from.isEmpty,
         ),
         FieldRow(
-          'To',
+          switch (way) {
+            Way.lend => 'To whom',
+            Way.back => 'Into',
+            _ => 'To',
+          },
           acc(to),
-          onTap: () => _account('To which account?', to, (_) => true, (s) => to = s),
+          onTap: way == Way.lend
+              ? () => _borrower('Who gets the money?', to, (s) => to = s)
+              : () => _account('To which account?', to, switch (way) {
+                  Way.cash => (a) => a.type == AccountType.cash,
+                  Way.back => _holds,
+                  _ => (_) => true,
+                }, (s) => to = s),
           faded: to.isEmpty,
         ),
       ],
       FieldRow('Date', nearDay(date, now), onTap: _date),
-      FieldRow('Note', what.isEmpty ? 'Add a note' : what, onTap: _note, faded: what.isEmpty),
+      if (way != Way.give)
+        FieldRow('Note', what.isEmpty ? 'Add a note' : what, onTap: _note, faded: what.isEmpty),
     ];
 
     return Scaffold(
@@ -502,7 +639,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   String _after(Entry e) {
     if (e.isIncome) return 'Home still shows only the budget.';
-    if (e.isTransfer) return 'Moving money is not spending. The budget does not change.';
+    if (e.isTransfer) return _aboutMove(way);
     if (e.month == outsideBudget) return 'The budget does not change.';
     final u = f.use(e.month), name = monthName(e.month, f.now());
     if (u.budget == null) return 'The family spent ${rupees(u.used)} in $name so far.';
@@ -672,16 +809,17 @@ class _SplitPageState extends State<SplitPage> {
   int get _typed => lines.fold(0, (s, l) => s + readRupees(l.box.text));
 
   Future<void> _pick(int i) async {
-    final f = context.family;
     final used = {
       for (final (n, l) in lines.indexed)
         if (n != i) l.category,
     };
-    final got = await choose<String>(context, 'What was this part for?', [
-      for (final c in f.categories(income: false))
-        if (!used.contains(c.id)) (c.id, c.name, picFor(c.id)),
-    ], now: i < lines.length ? lines[i].category : null);
-    if (got == null) return;
+    final got = await pickCategory(
+      context,
+      'What was this part for?',
+      now: i < lines.length ? lines[i].category : null,
+      not: used,
+    );
+    if (got == null || !mounted) return;
     setState(() {
       if (i < lines.length) {
         lines[i] = (category: got, box: lines[i].box);
@@ -716,7 +854,7 @@ class _SplitPageState extends State<SplitPage> {
                           constraints: const BoxConstraints(minHeight: 56),
                           child: Row(
                             children: [
-                              Expanded(child: Text(f.category(l.category), style: mid)),
+                              Expanded(child: Text(f.categoryInFull(l.category), style: mid)),
                               const Icon(Icons.expand_more, color: C.sub),
                             ],
                           ),

@@ -230,6 +230,11 @@ extension type Category(Rec r) {
   String get id => r.id;
   String get name => r.text('name');
   bool get isIncome => r.text('role') == 'Income';
+
+  /// For a sub-category, the id of the category it belongs to. It is kept in
+  /// the "Joined" column, which only people use otherwise: sheets made by
+  /// earlier versions have no column to spare.
+  String get under => r.text('joined');
 }
 
 enum AccountType {

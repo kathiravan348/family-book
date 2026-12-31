@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../money.dart';
 import '../records.dart';
+import 'add_entry.dart';
 import 'look.dart';
 import 'scope.dart';
 
@@ -315,6 +316,24 @@ class _AccountSheetState extends State<_AccountSheet> {
                 },
                 child: const Text('Save'),
               ),
+              if (old != null && old.type == AccountType.lent) ...[
+                const SizedBox(height: 8),
+                for (final (text, way) in const [
+                  ('They paid back', Way.back),
+                  ('They will not pay it back', Way.lost),
+                ])
+                  TextButton(
+                    onPressed: () {
+                      final nav = Navigator.of(context)..pop();
+                      nav.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => AddEntryPage(way: way, borrower: old.id),
+                        ),
+                      );
+                    },
+                    child: Text(text),
+                  ),
+              ],
               if (old != null)
                 TextButton(
                   onPressed: () async {

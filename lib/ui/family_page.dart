@@ -6,6 +6,7 @@ import '../google.dart';
 import '../money.dart';
 import '../records.dart';
 import '../sync.dart';
+import 'categories.dart';
 import 'look.dart';
 import 'scope.dart';
 import 'start.dart';
@@ -81,7 +82,17 @@ class FamilyPage extends StatelessWidget {
               icon: const Icon(Icons.person_add_alt),
               label: const Text('Add someone'),
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Pic(Icons.sell_outlined),
+            title: const Text('Categories', style: mid),
+            subtitle: const Text('For expenses and income', style: small),
+            trailing: const Icon(Icons.chevron_right, color: C.sub),
+            onTap: () =>
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesPage())),
+          ),
+          const SizedBox(height: 14),
           const Text('On this phone', style: head),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

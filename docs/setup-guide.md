@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.2.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.3.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -87,6 +87,10 @@ You can skip "Verify branding". It is only for showing the app's name and logo o
 3. On their phone: install the same APK, **Continue with Google** > **Join my family** > **Choose the two sheets**, and choose both.
 
 **Logging in again:** the app looks in your Google Drive for the family's sheets. If it finds one family book, it opens it straight away. If it finds none, it asks you to start or join. If it finds more than one, for example from an earlier trial, it shows them all and you choose. To stop it asking, move the two sheets of the trial to the bin in Google Drive. First make sure they are the trial's.
+
+**Categories:** on the **Family** page tap **Categories** to add, rename or remove a category or sub-category, for expenses and for income. Only an adult can do this, and it changes for the whole family. When you add an expense, tap the category first and then the sub-category.
+
+**Money to someone, and cash:** tap **+**, then **Transfer**, and choose what it is. Withdrawing cash and lending do not use the budget, because it is still your money. Money given for good counts as spending. If someone will not pay back, open **Accounts and income**, tap their name and choose **They will not pay it back**.
 
 Please don't rename the columns in the sheets or delete rows. Changing an amount by hand is fine; the app follows it.
 
