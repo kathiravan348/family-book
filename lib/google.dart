@@ -1,0 +1,374 @@
+/// Talking to Google: the person's permission, and the two family sheets.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import 'records.dart';
+
+enum Trouble { offline, needsPerson, cancelled, setup, notShared, busy, other }
+
+class GoogleTrouble implements Exception {
+  const GoogleTrouble(this.kind, [this.detail = '']);
+  final Trouble kind;
+  final String detail;
+
+  /// What the person reads.
+  String get say => switch (kind) {
+    Trouble.offline => 'No internet just now. Your entries are safe on this phone.',
+    Trouble.needsPerson => 'Google needs you to log in again.',
+    Trouble.cancelled => 'Google login was closed before it finished.',
+    Trouble.setup => 'Google does not know this app yet. Finish the one-time Google setup first.',
+    Trouble.notShared =>
+      'This Google account can\'t open the family sheets. Ask the admin to share them again.',
+    Trouble.busy => 'Google is busy. The app will try again soon.',
+    Trouble.other => 'Google did not accept that. Try again in a minute. ($detail)',
+  };
+  @override
+  String toString() => 'GoogleTrouble(${kind.name}, $detail)';
+}
+
+/// Permission from the person, through Google Play services on the phone.
+abstract class Access {
+  Future<String> token({String? email, bool mayAsk = false});
+  Future<void> forget(String token);
+
+  /// Shows Google's file picker and returns the ids of the chosen sheets.
+  Future<List<String>> pickSheets(String email);
+}
+
+class PhoneAccess implements Access {
+  static const _channel = MethodChannel('family_book/google');
+
+  Future<Map<Object?, Object?>> _authorize(Map<String, Object?> how) async {
+    try {
+      return (await _channel.invokeMethod<Map<Object?, Object?>>('authorize', how))!;
+    } on PlatformException catch (e) {
+      throw GoogleTrouble(switch (e.code) {
+        'needs_person' => Trouble.needsPerson,
+        'cancelled' => Trouble.cancelled,
+        'offline' => Trouble.offline,
+        'setup' => Trouble.setup,
+        _ => Trouble.other,
+      }, e.message ?? '');
+    }
+  }
+
+  @override
+  Future<String> token({String? email, bool mayAsk = false}) async {
+    final r = await _authorize({'email': email, 'mayAsk': mayAsk, 'pick': false});
+    final t = r['token'] as String?;
+    if (t == null || t.isEmpty) throw const GoogleTrouble(Trouble.needsPerson, 'no token');
+    return t;
+  }
+
+  @override
+  Future<List<String>> pickSheets(String email) async {
+    final r = await _authorize({'email': email, 'mayAsk': true, 'pick': true});
+    return (r['picked'] as List? ?? []).cast<String>();
+  }
+
+  @override
+  Future<void> forget(String token) => _channel.invokeMethod('clearToken', {'token': token});
+
+  Future<void> openSheet(String id) => _channel.invokeMethod('open', {'sheet': id});
+}
+
+/// One row as it stands in a sheet. [row] is its number there, from 2 down.
+class SheetRow {
+  const SheetRow(this.row, this.rec);
+  final int row;
+
+  /// Null when a person typed something the app can't read.
+  final Rec? rec;
+}
+
+const _bookTitles = {Book.budget: 'Family budget', Book.kept: 'Kept aside'};
+const _aboutKind = 'Family book app';
+
+/// The few calls the app makes to Google Sheets and Google Drive.
+class Sheets {
+  Sheets(this.access, this.client);
+  final Access access;
+  final http.Client client;
+  String? email;
+
+  static const _sheets = 'https://sheets.googleapis.com/v4/spreadsheets';
+  static const _drive = 'https://www.googleapis.com/drive/v3';
+
+  Future<Map<String, Object?>> _call(
+    String method,
+    String url, {
+    Object? body,
+    bool mayAsk = false,
+    bool again = true,
+  }) async {
+    final token = await access.token(email: email, mayAsk: mayAsk);
+    final http.Response r;
+    try {
+      final q = http.Request(method, Uri.parse(url))..headers['Authorization'] = 'Bearer $token';
+      if (body != null) {
+        q.headers['Content-Type'] = 'application/json; charset=utf-8';
+        q.body = jsonEncode(body);
+      }
+      r = await http.Response.fromStream(await client.send(q).timeout(const Duration(seconds: 30)));
+    } on SocketException {
+      throw const GoogleTrouble(Trouble.offline);
+    } on http.ClientException {
+      throw const GoogleTrouble(Trouble.offline);
+    } on TimeoutException {
+      throw const GoogleTrouble(Trouble.offline);
+    }
+    if (r.statusCode == 401) {
+      await access.forget(token);
+      if (again) return _call(method, url, body: body, mayAsk: mayAsk, again: false);
+      throw const GoogleTrouble(Trouble.needsPerson);
+    }
+    final text = utf8.decode(r.bodyBytes, allowMalformed: true);
+    if (r.statusCode >= 200 && r.statusCode < 300) {
+      return text.isEmpty ? {} : (jsonDecode(text) as Map).cast<String, Object?>();
+    }
+    throw GoogleTrouble(switch (r.statusCode) {
+      403 when text.contains('SERVICE_DISABLED') || text.contains('accessNotConfigured') =>
+        Trouble.setup,
+      403 when text.contains('rateLimitExceeded') || text.contains('RATE_LIMIT') => Trouble.busy,
+      403 || 404 => Trouble.notShared,
+      429 || >= 500 => Trouble.busy,
+      _ => Trouble.other,
+    }, '${r.statusCode}');
+  }
+
+  /// Lets the person choose a Google account, and returns whose it is.
+  Future<({String email, String name})> login() async {
+    email = null;
+    // Google asks once here. The calls after it must not ask again, and must
+    // not fall back to another account on the phone.
+    final token = await access.token(mayAsk: true);
+    final Map<String, Object?> about;
+    try {
+      final r = await client
+          .get(
+            Uri.parse('$_drive/about?fields=user(emailAddress,displayName)'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode != 200) {
+        throw GoogleTrouble(r.statusCode == 403 ? Trouble.setup : Trouble.other, '${r.statusCode}');
+      }
+      about = ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['user'] as Map)
+          .cast<String, Object?>();
+    } on SocketException {
+      throw const GoogleTrouble(Trouble.offline);
+    } on http.ClientException {
+      throw const GoogleTrouble(Trouble.offline);
+    } on TimeoutException {
+      throw const GoogleTrouble(Trouble.offline);
+    }
+    email = (about['emailAddress'] as String).toLowerCase();
+    return (email: email!, name: (about['displayName'] as String?) ?? '');
+  }
+
+  // ---- making and finding the two sheets ----
+
+  Future<String> create(Book book, String familyId) async {
+    Map<String, Object?> cell(String s, {bool bold = false}) => {
+      'userEnteredValue': {'stringValue': s},
+      if (bold)
+        'userEnteredFormat': {
+          'textFormat': {'bold': true},
+        },
+    };
+    final tabs = Tab.values.where((t) => t.book == book);
+    final r = await _call(
+      'POST',
+      '$_sheets?fields=spreadsheetId',
+      body: {
+        'properties': {'title': _bookTitles[book]},
+        'sheets': [
+          for (final t in tabs)
+            {
+              'properties': {
+                'title': t.title,
+                'gridProperties': {'frozenRowCount': 1},
+              },
+              'data': [
+                {
+                  'rowData': [
+                    {
+                      'values': [for (final c in t.cols) cell(c.title, bold: true)],
+                    },
+                  ],
+                  'columnMetadata': [
+                    for (final c in t.cols)
+                      c.hidden
+                          ? {'hiddenByUser': true}
+                          : {'pixelSize': c.key == 'what' ? 200 : 120},
+                  ],
+                },
+              ],
+            },
+          if (book == Book.budget)
+            {
+              'properties': {'title': 'Report'},
+            },
+          {
+            'properties': {'title': 'About'},
+            'data': [
+              {
+                'rowData': [
+                  {
+                    'values': [cell(_aboutKind), cell(book.name), cell(familyId), cell('1')],
+                  },
+                  {
+                    'values': [
+                      cell('Please make changes only in the app. Do not delete or move rows here.'),
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    );
+    return r['spreadsheetId'] as String;
+  }
+
+  /// The spreadsheets the app may open for this person: the ones it made for
+  /// them, and the ones they once chose in it. Google shows it no others.
+  Future<List<String>> mine() async {
+    final ids = <String>[];
+    String? page;
+    do {
+      final r = await _call(
+        'GET',
+        Uri.parse('$_drive/files')
+            .replace(
+              queryParameters: {
+                'q': "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
+                'corpora': 'user', // their own files and those shared with them
+                'fields': 'nextPageToken,files(id)',
+                'pageSize': '100',
+                'pageToken': ?page,
+              },
+            )
+            .toString(),
+      );
+      ids.addAll([for (final f in r['files'] as List? ?? []) (f as Map)['id'] as String]);
+      page = r['nextPageToken'] as String?;
+    } while (page != null);
+    return ids;
+  }
+
+  /// Which of the family's sheets this is, or null if it is some other file.
+  Future<({Book book, String family})?> identify(String id) async {
+    try {
+      final r = await _call('GET', '$_sheets/$id/values/${Uri.encodeComponent('About!A1:D1')}');
+      final row = ((r['values'] as List?)?.firstOrNull as List?)?.cast<Object?>();
+      if (row == null || row.length < 3 || row[0] != _aboutKind) return null;
+      final book = Book.values.asNameMap()[row[1]];
+      return book == null ? null : (book: book, family: '${row[2]}');
+    } on GoogleTrouble catch (e) {
+      // A sheet without an About tab answers 400.
+      if (e.kind == Trouble.other || e.kind == Trouble.notShared) return null;
+      rethrow;
+    }
+  }
+
+  // ---- rows ----
+
+  Future<Map<Tab, List<SheetRow>>> read(String id, Book book) async {
+    final tabs = Tab.values.where((t) => t.book == book).toList();
+    final ranges = tabs.map(
+      (t) => 'ranges=${Uri.encodeQueryComponent("'${t.title}'!A2:${t.lastLetter}")}',
+    );
+    final r = await _call(
+      'GET',
+      '$_sheets/$id/values:batchGet?${ranges.join('&')}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',
+    );
+    final got = r['valueRanges'] as List;
+    return {
+      for (final (i, t) in tabs.indexed)
+        t: [
+          for (final (n, row) in ((got[i] as Map)['values'] as List? ?? []).indexed)
+            if ((row as List).any((c) => '$c'.isNotEmpty)) SheetRow(n + 2, _readRow(t, row)),
+        ],
+    };
+  }
+
+  static Rec? _readRow(Tab t, List<Object?> row) {
+    final v = <String, Object?>{};
+    for (final (i, c) in t.cols.indexed) {
+      if (c.shown || i >= row.length) continue;
+      final x = row[i];
+      if (c.number) {
+        final n = x is num ? x : num.tryParse('$x'.replaceAll(RegExp(r'[₹,\s]'), ''));
+        if (n == null && '$x'.isNotEmpty) return null;
+        v[c.key] = n?.round() ?? 0;
+      } else {
+        v[c.key] = '$x';
+      }
+    }
+    String cut(String k) => '${v.remove(k) ?? ''}';
+    final id = cut('id'), by = cut('by'), status = cut('status');
+    final at = DateTime.tryParse(cut('at'))?.toUtc().millisecondsSinceEpoch ?? 0;
+    return checked(Rec(t, id, v, at: at, by: by, removed: status == 'Deleted', sent: true));
+  }
+
+  static List<Object> writeRow(Rec r, String Function(Rec r, String key) shown) => [
+    for (final c in r.tab.cols)
+      if (c.shown)
+        shown(r, c.key)
+      else
+        switch (c.key) {
+          'id' => r.id,
+          'by' => r.by,
+          'at' => DateTime.fromMillisecondsSinceEpoch(r.at, isUtc: true).toIso8601String(),
+          'status' => r.removed ? 'Deleted' : '',
+          _ => c.number ? r.number(c.key) : r.text(c.key),
+        },
+  ];
+
+  Future<void> append(String id, Tab t, List<List<Object>> rows) => _call(
+    'POST',
+    '$_sheets/$id/values/${Uri.encodeComponent("'${t.title}'!A1")}:append'
+        '?valueInputOption=RAW&insertDataOption=INSERT_ROWS',
+    body: {'values': rows},
+  );
+
+  Future<void> overwrite(String id, Map<String, List<List<Object>>> ranges) => _call(
+    'POST',
+    '$_sheets/$id/values:batchUpdate',
+    body: {
+      'valueInputOption': 'RAW',
+      'data': [
+        for (final e in ranges.entries) {'range': e.key, 'values': e.value},
+      ],
+    },
+  );
+
+  // ---- sharing ----
+
+  Future<void> share(String id, String person, String message) => _call(
+    'POST',
+    '$_drive/files/$id/permissions?sendNotificationEmail=true'
+        '&emailMessage=${Uri.encodeQueryComponent(message)}&fields=id',
+    body: {'role': 'writer', 'type': 'user', 'emailAddress': person},
+  );
+
+  Future<void> unshare(String id, String person) async {
+    final r = await _call(
+      'GET',
+      '$_drive/files/$id/permissions?fields=permissions(id,emailAddress)',
+    );
+    for (final p in (r['permissions'] as List? ?? []).cast<Map<String, Object?>>()) {
+      if ('${p['emailAddress']}'.toLowerCase() == person.toLowerCase()) {
+        await _call('DELETE', '$_drive/files/$id/permissions/${p['id']}');
+      }
+    }
+  }
+}

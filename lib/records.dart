@@ -1,0 +1,305 @@
+/// Everything the family saves is a [Rec]. Each [Tab] is one kind of record,
+/// and also one tab of a Google Sheet.
+library;
+
+import 'dart:convert';
+import 'dart:math';
+
+import 'money.dart';
+
+final _random = Random.secure();
+String newId() =>
+    List.generate(20, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[_random.nextInt(36)]).join();
+
+enum Book { budget, kept }
+
+/// One column. [shown] columns hold names for people to read. They are written
+/// by the app and never read back: the id columns are what the app trusts.
+class Col {
+  const Col(this.title, this.key, {this.number = false, this.shown = false, this.hidden = false});
+  final String title, key;
+  final bool number, shown, hidden;
+}
+
+const _tail = [
+  Col('Status', 'status'),
+  Col('Id', 'id', hidden: true),
+  Col('Changed at', 'at', hidden: true),
+  Col('Changed by', 'by', hidden: true),
+];
+
+enum Tab {
+  spending(Book.budget, 'Spending', [
+    Col('Date', 'date'),
+    Col('Amount', 'amount', number: true),
+    Col('What', 'what'),
+    Col('Category', 'categoryName', shown: true),
+    Col('Counts in', 'monthName', shown: true),
+    Col('Paid from', 'fromName', shown: true),
+    Col('Paid by', 'personName', shown: true),
+    Col('Paid for', 'forName', shown: true),
+    Col('Typed by', 'typedName', shown: true),
+    ..._tail,
+    Col('Budget month', 'month', hidden: true),
+    Col('From id', 'from', hidden: true),
+    Col('Person id', 'person', hidden: true),
+    Col('For id', 'for', hidden: true),
+    Col('Split', 'split', hidden: true),
+    Col('Typed by id', 'typed', hidden: true),
+  ]),
+  budgets(Book.budget, 'Budgets', [
+    Col('Month', 'monthName', shown: true),
+    Col('Budget for', 'forName', shown: true),
+    Col('Amount', 'amount', number: true),
+    ..._tail,
+    Col('Month key', 'month', hidden: true),
+  ]),
+  lists(Book.budget, 'Lists', [
+    Col('Type', 'type'),
+    Col('Name', 'name'),
+    Col('Role or use', 'role'),
+    Col('Google address', 'email'),
+    ..._tail,
+    Col('Order', 'order', number: true, hidden: true),
+    Col('Joined', 'joined', hidden: true),
+  ]),
+  history(Book.budget, 'History', [
+    Col('When', 'when'),
+    Col('Who', 'personName', shown: true),
+    Col('Entry', 'about'),
+    Col('What changed', 'what'),
+    ..._tail,
+    Col('Entry id', 'entry', hidden: true),
+    Col('Who id', 'person', hidden: true),
+  ]),
+  accounts(Book.kept, 'Accounts', [
+    Col('Name', 'name'),
+    Col('Type', 'typeName', shown: true),
+    Col('Whose', 'personName', shown: true),
+    Col('Opening balance', 'opening', number: true),
+    Col('From date', 'date'),
+    ..._tail,
+    Col('Type id', 'type', hidden: true),
+    Col('Whose id', 'person', hidden: true),
+    Col('Order', 'order', number: true, hidden: true),
+  ]),
+  moves(Book.kept, 'Income and moves', [
+    Col('Date', 'date'),
+    Col('Amount', 'amount', number: true),
+    Col('Type', 'kind'),
+    Col('What', 'what'),
+    Col('Category', 'categoryName', shown: true),
+    Col('From', 'fromName', shown: true),
+    Col('To', 'toName', shown: true),
+    Col('Person', 'personName', shown: true),
+    Col('For month', 'monthName', shown: true),
+    ..._tail,
+    Col('Month', 'month', hidden: true),
+    Col('From id', 'from', hidden: true),
+    Col('To id', 'to', hidden: true),
+    Col('Person id', 'person', hidden: true),
+    Col('Split', 'split', hidden: true),
+    Col('Typed by id', 'typed', hidden: true),
+  ]);
+
+  const Tab(this.book, this.title, this.cols);
+  final Book book;
+  final String title;
+  final List<Col> cols;
+
+  /// The last column's letter, for ranges such as Spending!A2:S.
+  String get lastLetter => String.fromCharCode(64 + cols.length);
+}
+
+/// One saved thing. Never changed in place: [change] makes the next version.
+class Rec {
+  Rec(
+    this.tab,
+    this.id,
+    Map<String, Object?> v, {
+    required this.at,
+    required this.by,
+    this.removed = false,
+    this.sent = false,
+  }) : v = Map.unmodifiable(v);
+
+  final Tab tab;
+  final String id;
+  final Map<String, Object?> v;
+
+  /// When it was last changed (UTC milliseconds) and by which member.
+  final int at;
+  final String by;
+  final bool removed;
+
+  /// True once the family's sheet holds this exact version.
+  final bool sent;
+
+  String text(String k) => (v[k] ?? '').toString();
+  int number(String k) => (v[k] as int?) ?? 0;
+
+  /// The new time is always later than the old one, even if this phone's
+  /// clock is behind the phone that wrote the last version.
+  Rec change(Map<String, Object?> with_, {required int now, required String by, bool? removed}) =>
+      Rec(
+        tab,
+        id,
+        {...v, ...with_},
+        at: max(now, at + 1),
+        by: by,
+        removed: removed ?? this.removed,
+      );
+
+  Rec marked({required bool sent}) => Rec(tab, id, v, at: at, by: by, removed: removed, sent: sent);
+
+  bool sameAs(Rec o) =>
+      id == o.id &&
+      at == o.at &&
+      by == o.by &&
+      removed == o.removed &&
+      tab.cols
+          .where((c) => !c.shown)
+          .every((c) => c.number ? number(c.key) == o.number(c.key) : text(c.key) == o.text(c.key));
+}
+
+const everyone = 'all';
+const outsideBudget = 'outside';
+
+/// One category's share of an entry.
+class Part {
+  const Part(this.category, this.amount);
+  final String category;
+  final int amount;
+  @override
+  bool operator ==(Object other) =>
+      other is Part && other.category == category && other.amount == amount;
+  @override
+  int get hashCode => Object.hash(category, amount);
+}
+
+String writeParts(List<Part> parts) => jsonEncode([
+  for (final p in parts) [p.category, p.amount],
+]);
+
+List<Part>? readParts(String s) {
+  try {
+    final parts = [
+      for (final p in jsonDecode(s) as List) Part((p as List)[0] as String, (p[1] as num).toInt()),
+    ];
+    return parts.isEmpty || parts.any((p) => p.amount < 0) ? null : parts;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// An expense, income or transfer.
+extension type Entry(Rec r) {
+  String get id => r.id;
+  String get kind => r.tab == Tab.spending ? 'Expense' : r.text('kind');
+  bool get isExpense => r.tab == Tab.spending;
+  bool get isIncome => kind == 'Income';
+  bool get isTransfer => kind == 'Transfer';
+  int get amount => r.number('amount');
+  DateTime get date => readDay(r.text('date'))!;
+  String get what => r.text('what');
+  String get from => r.text('from');
+  String get to => r.text('to');
+  String get person => r.text('person');
+  String get forWhom => r.text('for');
+  String get typed => r.text('typed');
+
+  /// The month it counts in, or [outsideBudget].
+  String get month => r.text('month');
+  List<Part> get parts => readParts(r.text('split')) ?? [Part('', amount)];
+}
+
+extension type Member(Rec r) {
+  String get id => r.id;
+  String get name => r.text('name');
+  String get role => r.text('role');
+  String get email => r.text('email');
+  bool get isAdmin => role == 'Admin';
+  bool get isAdult => role == 'Adult' || isAdmin;
+
+  /// Someone without a phone, such as Grandpa. Others add for them.
+  bool get isProfile => role == 'Profile';
+  bool get joined => r.text('joined') == 'yes';
+}
+
+extension type Category(Rec r) {
+  String get id => r.id;
+  String get name => r.text('name');
+  bool get isIncome => r.text('role') == 'Income';
+}
+
+enum AccountType {
+  bank('Bank account', 'Balance now', 1),
+  cash('Cash', 'Cash in hand now', 1),
+  card('Credit card', 'To pay now', -1),
+  savings('Savings or property', 'Worth now', 1),
+  lent('Money lent to someone', 'They owe us now', 1),
+  loan('Loan we owe', 'Left to pay now', -1);
+
+  const AccountType(this.title, this.ask, this.sign);
+  final String title, ask;
+
+  /// −1 when the typed amount is money we owe.
+  final int sign;
+  bool get canPay => this == bank || this == cash || this == card;
+}
+
+extension type Account(Rec r) {
+  String get id => r.id;
+  String get name => r.text('name');
+  AccountType get type => AccountType.values.asNameMap()[r.text('type')] ?? AccountType.bank;
+  String get person => r.text('person');
+  int get opening => r.number('opening');
+  String get since => r.text('date');
+}
+
+/// Checks a record that came from a sheet, where a person may have typed over
+/// it. Returns null when the app cannot trust it.
+Rec? checked(Rec r) {
+  if (r.id.isEmpty || r.at <= 0) return null;
+  switch (r.tab) {
+    case Tab.spending || Tab.moves:
+      final amount = r.number('amount');
+      final kind = r.tab == Tab.spending ? 'Expense' : r.text('kind');
+      if (amount <= 0 || readDay(r.text('date')) == null) return null;
+      if (!const ['Expense', 'Income', 'Transfer'].contains(kind)) return null;
+      if (kind == 'Expense' && r.tab != Tab.spending) return null;
+      final month = r.text('month');
+      if (month != outsideBudget && !isMonth(month)) return null;
+      if (kind == 'Transfer') return r;
+      // If someone typed a new amount in the sheet, let the first part take
+      // the difference, so the parts always add up to the amount.
+      final parts = readParts(r.text('split'));
+      if (parts == null) return null;
+      final gap = amount - parts.fold<int>(0, (s, p) => s + p.amount);
+      if (gap == 0) return r;
+      final first = Part(parts.first.category, parts.first.amount + gap);
+      if (first.amount < 0) return null;
+      return Rec(
+        r.tab,
+        r.id,
+        {
+          ...r.v,
+          'split': writeParts([first, ...parts.skip(1)]),
+        },
+        at: r.at,
+        by: r.by,
+        removed: r.removed,
+        sent: r.sent,
+      );
+    case Tab.budgets:
+      return isMonth(r.text('month')) && r.number('amount') >= 0 ? r : null;
+    case Tab.lists:
+      return r.text('name').isNotEmpty && const ['Member', 'Category'].contains(r.text('type'))
+          ? r
+          : null;
+    case Tab.accounts:
+      return r.text('name').isNotEmpty && readDay(r.text('date')) != null ? r : null;
+    case Tab.history:
+      return r;
+  }
+}
