@@ -461,7 +461,12 @@ class Family extends ChangeNotifier {
       _live(Tab.history).where((r) => r.text('entry') == id).toList()
         ..sort((a, b) => a.at.compareTo(b.at));
 
+  /// Also true for an entry that was deleted.
+  bool hasEntry(String id) => find(Tab.spending, id) != null || find(Tab.moves, id) != null;
+
+  /// With [id] for one that comes from somewhere else, such as Google Tasks.
   Future<Entry> addEntry({
+    String? id,
     required String kind,
     required int amount,
     required DateTime date,
@@ -488,7 +493,7 @@ class Family extends ChangeNotifier {
       'typed': setting('me'),
       if (tab == Tab.moves) 'to': to,
       if (kind != 'Transfer') 'split': writeParts(parts),
-    });
+    }, id: id);
     await _save([r]);
     return Entry(r);
   }

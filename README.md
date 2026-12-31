@@ -6,12 +6,12 @@ Google Sheets, in one folder in the admin's own Drive. There is no server.
 
 ## Get the app
 
-Newest version: **1.0.4**. Open the file here and tap the download button.
+Newest version: **1.0.5**. Open the file here and tap the download button.
 
 | File | For |
 | --- | --- |
-| [family-book-1.0.4.apk](apk/family-book-1.0.4.apk) | Nearly all phones from recent years |
-| [family-book-1.0.4-old-phones.apk](apk/family-book-1.0.4-old-phones.apk) | Only if the phone says the first one can't be installed |
+| [family-book-1.0.5.apk](apk/family-book-1.0.5.apk) | Nearly all phones from recent years |
+| [family-book-1.0.5-old-phones.apk](apk/family-book-1.0.5-old-phones.apk) | Only if the phone says the first one can't be installed |
 
 Android 8 or newer. It installs over every version from 1.0.1 on and keeps your
 data. Update every phone in the family, so that all of them show the same.
@@ -19,6 +19,10 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 
 ## What changed
 
+- **1.0.5** Expenses you tell Gemini show in the app under "Waiting for your OK",
+  with Save, Change and Don't add. Nothing counts until you save it. It is off
+  until you turn it on, and needs a short setup:
+  [Part 4 of the guide](docs/setup-guide.md#part-4-entries-by-voice-with-gemini-only-if-you-want-it).
 - **1.0.4** The two sheets are kept in a "Family book" folder in the admin's
   Google Drive. Only the sheets are shared, not the folder, and only the admin
   can share them.
@@ -41,13 +45,14 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 - `lib/categories.dart` the categories every book starts with
 - `lib/family.dart` totals, and who may change what
 - `lib/store.dart` the copy on the phone (Drift)
-- `lib/google.dart`, `lib/sync.dart` the two family sheets
+- `lib/google.dart`, `lib/sync.dart` the two family sheets, and looking at Google Tasks
+- `lib/gemini.dart` reads the lines that Gemini wrote in Google Tasks
 - `lib/ui/` the screens
 - `android/.../MainActivity.kt` Google login and Google's file picker
 
 ## Make a new version
 
-1. Raise the number in `pubspec.yaml`, both parts: `1.0.5+6`.
+1. Raise the number in `pubspec.yaml`, both parts: `1.0.6+7`.
 2. `flutter test` (set `PICTURES` to a folder to also save pictures of the screens).
 3. Build, and put each result in `apk/` under its version name:
    - `flutter build apk --release --target-platform android-arm64`

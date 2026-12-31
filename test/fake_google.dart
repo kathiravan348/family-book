@@ -21,6 +21,15 @@ class FakeGoogle {
   /// may share it, and the app's own marks. "drive of ..." is the top of a Drive.
   final about = <String, Map<String, Object?>>{};
 
+  /// Google Tasks: by person, each list with its tasks.
+  final tasks = <String, Map<String, List<Map<String, Object?>>>>{};
+
+  /// Whether the admin turned on the Google Tasks API.
+  bool tasksOn = true;
+
+  /// Runs while the app reads the tasks.
+  Future<void> Function()? duringTasks;
+
   /// Set to make changes to files fail with this answer: how many times, what.
   int refuseMoves = 0, refusal = 403;
 
@@ -35,7 +44,8 @@ class FakeGoogle {
 
   http.Client client() => MockClient((q) async {
     if (!online) throw http.ClientException('no internet');
-    final who = (q.headers['Authorization'] ?? '').replaceFirst('Bearer token-', '');
+    final token = (q.headers['Authorization'] ?? '').replaceFirst('Bearer token-', '');
+    final who = token.replaceFirst(' for tasks', '');
     if (expiredTokens > 0) {
       expiredTokens--;
       return http.Response('{}', 401);
@@ -44,6 +54,42 @@ class FakeGoogle {
     calls.add('${q.method} $path');
     http.Response ok(Object? o) => http.Response.bytes(utf8.encode(jsonEncode(o)), 200);
     final body = q.body.isEmpty ? null : jsonDecode(q.body) as Map;
+
+    if (path.startsWith('/tasks/v1/')) {
+      if (token == who) return http.Response('{"reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}', 403);
+      if (!tasksOn) return http.Response('{"reason": "SERVICE_DISABLED"}', 403);
+      if (q.method != 'GET') return http.Response('{}', 403);
+      final lists = tasks[who] ?? {'My Tasks': []};
+      List<Object?> page(List<Object?> all, int most) {
+        final from = int.parse(args['pageToken']?.single ?? '0');
+        return all.skip(from).take(most).toList();
+      }
+
+      Map<String, Object?> answer(List<Object?> all, int most) {
+        final to = int.parse(args['pageToken']?.single ?? '0') + most;
+        return {'items': page(all, most), if (to < all.length) 'nextPageToken': '$to'};
+      }
+
+      if (path == '/tasks/v1/users/@me/lists') {
+        await duringTasks?.call();
+        return ok(
+          answer([
+            for (final l in lists.keys) {'id': l, 'title': l},
+          ], 1000),
+        );
+      }
+      final list = lists[RegExp(r'^/tasks/v1/lists/(.+)/tasks$').firstMatch(path)?[1]];
+      if (list == null) return http.Response('{}', 404);
+      final done = args['showCompleted']?.single != 'false';
+      return ok(
+        answer([
+          for (final t in list)
+            if (done || t['status'] != 'completed') t,
+        ], int.parse(args['maxResults']?.single ?? '20')),
+      );
+    }
+    // The permission for tasks does not open the sheets.
+    if (token != who) return http.Response('{}', 403);
 
     if (path == '/drive/v3/about') {
       return ok({
@@ -224,10 +270,20 @@ class FakeAccess implements Access {
   List<String>? picks;
   int forgotten = 0;
 
+  /// Whether the person says yes to viewing their tasks, and if they did.
+  bool sayYes = true, tasksAllowed = false;
+  int askedTasks = 0;
+
   @override
-  Future<String> token({String? email, bool mayAsk = false}) async {
+  Future<String> token({String? email, bool mayAsk = false, bool tasks = false}) async {
     if (email != null && email != account) throw const GoogleTrouble(Trouble.needsPerson);
-    return 'token-$account';
+    if (tasks && !tasksAllowed) {
+      if (!mayAsk) throw const GoogleTrouble(Trouble.needsPerson);
+      askedTasks++;
+      if (!sayYes) throw const GoogleTrouble(Trouble.cancelled);
+      tasksAllowed = true;
+    }
+    return 'token-$account${tasks ? ' for tasks' : ''}';
   }
 
   @override

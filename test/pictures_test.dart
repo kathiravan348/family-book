@@ -240,6 +240,61 @@ void main() {
       await p.close(t);
     });
 
+    testWidgets('$kind: entries from Gemini', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      await p.sync.startSheets('ravi@example.com');
+      p.google.tasks['ravi@example.com'] = {
+        'My Tasks': [
+          for (final (id, line) in const [
+            ('1', 'Expense | 120 | Fuel and travel: Auto and taxi | Cash | 2026-12-18 | Auto fare'),
+            ('2', 'Expense | 640 | Groceries: Vegetables | Cash | 2026-12-18 | Vegetables'),
+            ('3', 'Expense | 800 | Presents | bank | 2026-11-30 | Birthday present for Meena'),
+          ])
+            {'id': id, 'title': 'FB | $line', 'status': 'needsAction'},
+        ],
+      };
+      await p.show(t, size: size, text: text);
+      await tap(t, 'Family');
+      await t.scrollUntilVisible(
+        find.text('Entries from Gemini'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tap(t, 'Entries from Gemini');
+      await cam.shoot();
+      await tap(t, 'Go on');
+      await cam.shoot();
+      await tap(t, 'Save');
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await cam.shoot();
+      await tap(t, 'Home');
+      await cam.shoot();
+      await cam.save('$kind-10-gemini');
+      cam.shots.clear();
+      await tap(t, '2 entries wait for your OK');
+      await t.scrollUntilVisible(
+        find.text('Complete it'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await cam.shoot();
+      await tap(t, 'Complete it');
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await tap(t, 'Don\'t add');
+      await tap(t, 'Don\'t add');
+      await cam.shoot();
+      p.access.tasksAllowed = false;
+      await p.sync.run();
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await cam.shoot();
+      await cam.save('$kind-11-gemini-more');
+      await p.close(t);
+    });
+
     testWidgets('$kind: inviting, over budget, locked', (t) async {
       final p = TestPhone(google: FakeGoogle()), cam = Camera(t, size);
       await p.samples();

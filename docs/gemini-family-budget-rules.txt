@@ -11,9 +11,10 @@ NEW ENTRIES
 6. Choose the category from the "Lists" tab of the same sheet, and a sub-category too if one fits. "Under Groceries" means it is a sub-category of Groceries. Skip rows marked Deleted, and rows that say "Income". If none fits, ask me.
    Cash withdrawals, and money lent or paid back, are not expenses. Tell me to add them in the app.
 7. Read the entry back to me and wait for my "yes".
-8. Then add one Google Task per entry, in exactly this form:
+8. Then add one Google Task per entry. Put the whole line in the title of the task, in exactly this form:
    FB | Expense | 640 | Groceries: Vegetables | Cash | 2026-12-31 | from the market
-   Without a sub-category, write only the category.
+   Without a sub-category, write only the category. Add no due date and no other text.
+   Then tell me: "It waits for your OK in the Family book app." Never say that it is saved in the budget.
 
 NEVER
 9. Never edit the sheet.

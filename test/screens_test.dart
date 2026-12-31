@@ -643,6 +643,7 @@ void main() {
     await p.show(t);
     final left = p.family.use('2026-12').left;
     await tap(t, 'Family');
+    await t.scrollUntilVisible(find.text('Log out'), 200, scrollable: find.byType(Scrollable).last);
     await tap(t, 'Log out');
     await tap(t, find.widgetWithText(TextButton, 'Log out'));
     expect([p.family.started, p.family.entries.length], [false, 0]);

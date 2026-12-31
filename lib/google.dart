@@ -8,9 +8,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'gemini.dart';
 import 'records.dart';
 
-enum Trouble { offline, needsPerson, cancelled, setup, notShared, busy, other }
+enum Trouble { offline, needsPerson, cancelled, setup, notShared, tasksOff, tasksNo, busy, other }
 
 class GoogleTrouble implements Exception {
   const GoogleTrouble(this.kind, [this.detail = '']);
@@ -25,6 +26,8 @@ class GoogleTrouble implements Exception {
     Trouble.setup => 'Google does not know this app yet. Finish the one-time Google setup first.',
     Trouble.notShared =>
       'This Google account can\'t open the family sheets. Ask the admin to share them again.',
+    Trouble.tasksOff => 'Google Tasks is not turned on for this app yet. The admin does this once: Part 4 of the setup guide.',
+    Trouble.tasksNo => 'Google did not let the app look at your tasks. Try again and allow it.',
     Trouble.busy => 'Google is busy. The app will try again soon.',
     Trouble.other => 'Google did not accept that. Try again in a minute. ($detail)',
   };
@@ -34,7 +37,9 @@ class GoogleTrouble implements Exception {
 
 /// Permission from the person, through Google Play services on the phone.
 abstract class Access {
-  Future<String> token({String? email, bool mayAsk = false});
+  /// For the family sheets, or with [tasks] for looking at Google Tasks. Each
+  /// is asked for on its own, so nobody is asked for tasks who does not use it.
+  Future<String> token({String? email, bool mayAsk = false, bool tasks = false});
   Future<void> forget(String token);
 
   /// Shows Google's file picker and returns the ids of the chosen sheets.
@@ -59,8 +64,8 @@ class PhoneAccess implements Access {
   }
 
   @override
-  Future<String> token({String? email, bool mayAsk = false}) async {
-    final r = await _authorize({'email': email, 'mayAsk': mayAsk, 'pick': false});
+  Future<String> token({String? email, bool mayAsk = false, bool tasks = false}) async {
+    final r = await _authorize({'email': email, 'mayAsk': mayAsk, 'pick': false, 'tasks': tasks});
     final t = r['token'] as String?;
     if (t == null || t.isEmpty) throw const GoogleTrouble(Trouble.needsPerson, 'no token');
     return t;
@@ -102,15 +107,17 @@ class Sheets {
 
   static const _sheets = 'https://sheets.googleapis.com/v4/spreadsheets';
   static const _drive = 'https://www.googleapis.com/drive/v3';
+  static const _tasks = 'https://tasks.googleapis.com/tasks/v1';
 
   Future<Map<String, Object?>> _call(
     String method,
     String url, {
     Object? body,
     bool mayAsk = false,
+    bool tasks = false,
     bool again = true,
   }) async {
-    final token = await access.token(email: email, mayAsk: mayAsk);
+    final token = await access.token(email: email, mayAsk: mayAsk, tasks: tasks);
     final http.Response r;
     try {
       final q = http.Request(method, Uri.parse(url))..headers['Authorization'] = 'Bearer $token';
@@ -128,7 +135,9 @@ class Sheets {
     }
     if (r.statusCode == 401) {
       await access.forget(token);
-      if (again) return _call(method, url, body: body, mayAsk: mayAsk, again: false);
+      if (again) {
+        return _call(method, url, body: body, mayAsk: mayAsk, tasks: tasks, again: false);
+      }
       throw const GoogleTrouble(Trouble.needsPerson);
     }
     final text = utf8.decode(r.bodyBytes, allowMalformed: true);
@@ -247,29 +256,73 @@ class Sheets {
     for (final f in await _files(_sheetType, 'id')) f['id'] as String,
   ];
 
-  Future<List<Map<String, Object?>>> _files(String type, String fields) async {
-    final files = <Map<String, Object?>>[];
+  Future<List<Map<String, Object?>>> _files(String type, String fields) =>
+      _all('$_drive/files', 'files', fields, {
+        'q': "mimeType='$type' and trashed=false",
+        'corpora': 'user', // their own files and those shared with them
+        'orderBy': 'createdTime',
+        'pageSize': '100',
+      });
+
+  /// Every item of a long list, which Google gives page by page.
+  Future<List<Map<String, Object?>>> _all(
+    String url,
+    String items,
+    String fields,
+    Map<String, String> how, {
+    bool tasks = false,
+  }) async {
+    final got = <Map<String, Object?>>[];
     String? page;
     do {
+      final q = {...how, 'fields': 'nextPageToken,$items($fields)', 'pageToken': ?page};
       final r = await _call(
         'GET',
-        Uri.parse('$_drive/files')
-            .replace(
-              queryParameters: {
-                'q': "mimeType='$type' and trashed=false",
-                'corpora': 'user', // their own files and those shared with them
-                'orderBy': 'createdTime',
-                'fields': 'nextPageToken,files($fields)',
-                'pageSize': '100',
-                'pageToken': ?page,
-              },
-            )
-            .toString(),
+        Uri.parse(url).replace(queryParameters: q).toString(),
+        tasks: tasks,
       );
-      files.addAll([for (final f in r['files'] as List? ?? []) (f as Map).cast()]);
+      got.addAll([for (final f in r[items] as List? ?? []) (f as Map).cast()]);
       page = r['nextPageToken'] as String?;
     } while (page != null);
-    return files;
+    return got;
+  }
+
+  // ---- what Gemini wrote in Google Tasks ----
+
+  /// Asks the person if the app may look at their tasks. It can never change
+  /// them.
+  Future<void> askTasks() => _forTasks(() => access.token(email: email, mayAsk: true, tasks: true));
+
+  /// The lines from Gemini in the tasks that are not ticked off. All other
+  /// tasks are passed over and kept nowhere.
+  Future<List<Spoken>> spoken() => _forTasks(() async {
+    final lists = await _all('$_tasks/users/@me/lists', 'items', 'id', {}, tasks: true);
+    final tasks = await Future.wait([
+      for (final l in lists)
+        _all(
+          '$_tasks/lists/${Uri.encodeComponent('${l['id']}')}/tasks',
+          'items',
+          'id,title,notes',
+          {'showCompleted': 'false', 'maxResults': '100'},
+          tasks: true,
+        ),
+    ]);
+    return [
+      for (final list in tasks)
+        for (final t in list) ...Spoken.inTask(t),
+    ];
+  });
+
+  Future<T> _forTasks<T>(Future<T> Function() work) async {
+    try {
+      return await work();
+    } on GoogleTrouble catch (e) {
+      throw switch (e.kind) {
+        Trouble.setup => GoogleTrouble(Trouble.tasksOff, e.detail),
+        Trouble.needsPerson || Trouble.notShared => GoogleTrouble(Trouble.tasksNo, e.detail),
+        _ => e,
+      };
+    }
   }
 
   // ---- the folder ----

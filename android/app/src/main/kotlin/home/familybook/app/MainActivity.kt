@@ -21,8 +21,11 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Asks Google Play services for permission to use the family's two sheets.
  *
- * The app only ever asks for "drive.file": files it made itself, or files the
- * person picked. It can never see anything else in anyone's Google Drive.
+ * For the sheets it asks only for "drive.file": files it made itself, or files
+ * the person picked. It can never see anything else in anyone's Google Drive.
+ *
+ * Someone who turns on the entries from Gemini is also asked for
+ * "tasks.readonly": the app may look at their Google Tasks, never change them.
  */
 class MainActivity : FlutterFragmentActivity() {
     private var waiting: MethodChannel.Result? = null
@@ -60,10 +63,11 @@ class MainActivity : FlutterFragmentActivity() {
     private fun authorize(call: MethodCall, reply: MethodChannel.Result) {
         val mayAsk = call.argument<Boolean>("mayAsk") ?: false
         val pick = call.argument<Boolean>("pick") ?: false
+        val tasks = call.argument<Boolean>("tasks") ?: false
         val email = call.argument<String>("email")
 
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE)))
+            .setRequestedScopes(listOf(Scope(if (tasks) TASKS_READONLY else DRIVE_FILE)))
         if (email != null) request.setAccount(Account(email, "com.google"))
         if (pick) {
             request.setOptOutIncludingGrantedScopes(true)
@@ -133,5 +137,6 @@ class MainActivity : FlutterFragmentActivity() {
 
     private companion object {
         const val DRIVE_FILE = "https://www.googleapis.com/auth/drive.file"
+        const val TASKS_READONLY = "https://www.googleapis.com/auth/tasks.readonly"
     }
 }

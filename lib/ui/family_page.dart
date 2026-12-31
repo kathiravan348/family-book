@@ -10,6 +10,7 @@ import 'categories.dart';
 import 'look.dart';
 import 'scope.dart';
 import 'start.dart';
+import 'waiting.dart';
 
 class FamilyPage extends StatelessWidget {
   const FamilyPage({super.key});
@@ -106,6 +107,8 @@ class FamilyPage extends StatelessWidget {
             },
           ),
           if (f.connected) ...[
+            const Divider(height: 1),
+            const GeminiSwitch(),
             const Divider(height: 1),
             ListTile(
               contentPadding: EdgeInsets.zero,

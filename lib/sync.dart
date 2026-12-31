@@ -4,6 +4,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import 'family.dart';
+import 'gemini.dart';
 import 'google.dart';
 import 'money.dart';
 import 'records.dart';
@@ -80,6 +81,10 @@ class Syncer extends ChangeNotifier {
   GoogleTrouble? trouble;
   int unreadable = 0;
 
+  /// Why the entries from Gemini could not be read. It never stops the sheets.
+  GoogleTrouble? tasksTrouble;
+  List<Spoken> _spoken = const [];
+
   String _id(Book b) => family.setting(b == Book.budget ? 'budgetSheet' : 'keptSheet');
 
   /// Waits until nothing is being read or sent.
@@ -99,6 +104,7 @@ class Syncer extends ChangeNotifier {
     running = true;
     trouble = null;
     notifyListeners();
+    var listened = false;
     try {
       sheets.email = family.setting('email');
       if (mayAsk) await sheets.access.token(email: sheets.email, mayAsk: true);
@@ -106,6 +112,10 @@ class Syncer extends ChangeNotifier {
         _again = false;
         await _once();
         await _tidy();
+        // After the sheets, which say what is already in the book. Inside the
+        // loop, so that an entry typed meanwhile still goes out in this run.
+        if (!listened) await _listen(mayAsk: mayAsk);
+        listened = true;
       } while (_again);
       await family.set('lastSync', family.now().toIso8601String());
     } on GoogleTrouble catch (e) {
@@ -135,6 +145,63 @@ class Syncer extends ChangeNotifier {
       await family.set('folder', today); // again tomorrow
     }
   }
+
+  // ---- entries from Gemini, only on a phone where someone turned them on ----
+
+  bool get listens => family.connected && family.setting('gemini') == 'on';
+
+  Set<String> get _notAdded => {
+    for (final id in family.setting('geminiNo').split(' '))
+      if (id.isNotEmpty) id,
+  };
+
+  /// What waits for a yes: not in the book, also not deleted there, and not
+  /// refused on this phone.
+  List<Spoken> get waiting {
+    if (!listens) return const [];
+    final no = _notAdded;
+    return [
+      for (final s in _spoken)
+        if (!no.contains(s.id) && !family.hasEntry(s.id)) s,
+    ];
+  }
+
+  Future<void> _listen({required bool mayAsk}) async {
+    if (!listens) return;
+    try {
+      if (mayAsk) await sheets.askTasks();
+      final got = await sheets.spoken();
+      if (!listens) return; // turned off meanwhile
+      _spoken = got;
+      tasksTrouble = null;
+      // A task that is ticked off or gone need not be remembered.
+      final no = _notAdded, still = no.intersection({for (final s in got) s.id});
+      if (still.length < no.length) await family.set('geminiNo', still.join(' '));
+    } on GoogleTrouble catch (e) {
+      tasksTrouble = e;
+    } catch (e) {
+      tasksTrouble = GoogleTrouble(Trouble.other, '$e');
+    }
+  }
+
+  /// Turns the entries from Gemini on for this phone. Google asks the person
+  /// first; if that or the first look fails, they stay off.
+  Future<void> startListening() async {
+    sheets.email = family.setting('email');
+    await sheets.askTasks();
+    _spoken = await sheets.spoken();
+    tasksTrouble = null;
+    await family.set('gemini', 'on');
+  }
+
+  Future<void> stopListening() async {
+    _spoken = const [];
+    tasksTrouble = null;
+    await family.set('gemini', '');
+  }
+
+  Future<void> dontAdd(String id) => family.set('geminiNo', {..._notAdded, id}.join(' '));
+  Future<void> askAgain(String id) => family.set('geminiNo', _notAdded.difference({id}).join(' '));
 
   Future<void> _once() async {
     // Take everything in first, so that names are known when rows are written.

@@ -9,6 +9,7 @@ import 'chart.dart';
 import 'entries.dart';
 import 'look.dart';
 import 'scope.dart';
+import 'waiting.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.onSeeAll, required this.onFamily});
@@ -153,6 +154,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const WaitingCard(),
                   _Hidden(
                     title: all ? 'Accounts and income' : '$name\'s accounts and income',
                     onTap: () => Navigator.push(

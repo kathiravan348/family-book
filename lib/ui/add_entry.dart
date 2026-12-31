@@ -3,6 +3,7 @@ library;
 import 'package:material_ui/material_ui.dart' hide Tab;
 
 import '../family.dart';
+import '../gemini.dart';
 import '../money.dart';
 import '../records.dart';
 import 'accounts.dart';
@@ -29,10 +30,12 @@ enum Way {
   bool get isSpent => this == give || this == lost;
 }
 
-/// Adds an entry, or changes [old].
+/// Adds an entry, or changes [old]. With [draft] it starts from what Gemini
+/// wrote, and gives the saved entry back to the page below.
 class AddEntryPage extends StatefulWidget {
-  const AddEntryPage({super.key, this.old, this.way = Way.move, this.borrower = ''});
+  const AddEntryPage({super.key, this.old, this.draft, this.way = Way.move, this.borrower = ''});
   final Entry? old;
+  final Draft? draft;
 
   /// Starts with this kind of transfer, for the account [borrower].
   final Way way;
@@ -77,6 +80,16 @@ class _AddEntryPageState extends State<AddEntryPage> {
     final e = widget.old;
     if (e == null) {
       _fresh();
+      if (widget.draft case final d?) {
+        kind = d.kind;
+        _defaults();
+        amount = d.amount;
+        parts = d.category.isEmpty ? const [] : [Part(d.category, amount)];
+        what = d.what;
+        date = d.date ?? date;
+        // What Gemini wrote but the app did not know is not filled in.
+        if (kind == 'Expense') from = d.from;
+      }
       if (widget.borrower.isNotEmpty) {
         kind = 'Transfer';
         _setWay(widget.way);
@@ -266,6 +279,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
       return nav.pop();
     }
     final e = await f.addEntry(
+      id: widget.draft?.id,
       kind: kind,
       amount: amount,
       date: date,
@@ -286,6 +300,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
     } else if (kind != 'Income' && way != Way.back && way != Way.lost) {
       await f.set('last$kind', from);
     }
+    if (widget.draft != null) return nav.pop(e);
     saving = false;
     if (mounted) setState(() => saved = e);
   }
@@ -546,7 +561,15 @@ class _AddEntryPageState extends State<AddEntryPage> {
     return Scaffold(
       // Typing happens in sheets above this page, so it need not shrink.
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(title: Text(editing ? 'Change entry' : 'Add entry')),
+      appBar: AppBar(
+        title: Text(
+          editing
+              ? 'Change entry'
+              : widget.draft != null
+              ? 'Check the entry'
+              : 'Add entry',
+        ),
+      ),
       body: Column(
         children: [
           Expanded(

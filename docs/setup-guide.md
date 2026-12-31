@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.4.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.5.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -96,10 +96,39 @@ You can skip "Verify branding". It is only for showing the app's name and logo o
 
 Please don't rename the columns in the sheets or delete rows. Changing an amount by hand is fine; the app follows it.
 
+## Part 4. Entries by voice with Gemini (only if you want it)
+
+You tell Gemini what you spent, it writes a line in your Google Tasks, and the app shows it under **Waiting for your OK**. Nothing counts until you tap **Save** in the app. It costs nothing extra.
+
+### Once, by the admin, on a computer
+
+1. Open https://console.cloud.google.com and choose the project `Family book`.
+2. Menu > **APIs & Services** > **Library**. Search for `Google Tasks API`, open it and click **Enable**.
+3. **Google Auth platform** > **Data Access** > **Add or Remove Scopes**. Tick the one that ends in `/auth/tasks.readonly`, then **Update** and **Save**. Take the one with `readonly`: it lets the app look at tasks, never change them.
+4. If you published the privacy page (Part 2, Step 5), upload the new `privacy.html` from the `website` folder in place of the old one. It now also names Google Tasks.
+
+### Each person who wants to use it
+
+1. In the Gemini app, put the rules from `docs/gemini-family-budget-rules.txt` in your skill. If you made the skill before, replace the whole text with the newest one. **Google Workspace** must be connected in Gemini.
+2. In Family book: **Family** page > turn on **Entries from Gemini** > **Go on**, and allow it. Google may first show a page that says it has not checked this app. It is your own app: tap **Advanced** or **Continue** to go on.
+3. Tell Gemini, for example: "Add 640, vegetables, cash". Say "yes" when it reads the entry back.
+4. Open Family book. Home says "1 entry waits for your OK". Tap it, look at it, and choose **Save**, **Change** or **Don't add**.
+
+**Good to know**
+
+- Google lets the app view all tasks of the person who turned this on. The app keeps only the lines that begin with `FB |` while it is open, and passes over all others. The rest of the family is not asked anything.
+- The app can't tick off a task. Do that yourself in Google Tasks, now or later. The app never adds the same task twice.
+- Tick it off only after you save it in the app. The app does not show ticked tasks.
+- If Gemini writes a category or an account that the app does not know, the app asks you to choose. It does not guess.
+- Gemini adds only expenses. Income, cash withdrawals and lending you type in the app.
+- After you log out and in again, turn it on again.
+
 ## If something goes wrong
 
 - **Login closes or shows an error:** the app is older than version 1.0.1, the package name or SHA-1 in step 4 does not match, or one of the three services is not enabled.
 - **A family member can't see the two sheets:** check that you shared with the same Google address they log in with.
+- **"Entries from Gemini can't be read":** tap it to see why. If Google Tasks is not turned on for the app, do the admin's steps in Part 4.
+- **Gemini says it added the entry, but the app shows nothing:** open Google Tasks and look for a task that begins with `FB |`. If it is not there, Gemini did not write it: check the rules in your skill. If it is there and not ticked off, tap **Look again** in the app.
 - Send me the words the app shows on the screen, and I can find the cause.
 
 ## Keep the key safe
