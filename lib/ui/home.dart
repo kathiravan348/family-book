@@ -2,12 +2,14 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../dues.dart';
 import '../money.dart';
 import 'accounts.dart';
 import 'budget.dart';
 import 'chart.dart';
 import 'entries.dart';
 import 'look.dart';
+import 'planned.dart';
 import 'scope.dart';
 import 'waiting.dart';
 
@@ -28,7 +30,10 @@ class _HomePageState extends State<HomePage> {
     if (who.isNotEmpty && !people.any((m) => m.id == who)) who = '';
     final all = who.isEmpty, theirs = u.byPerson[who] ?? 0, name = f.person(who);
     final set = u.budget != null, over = set && u.left < 0;
-    final latest = f.entries.where((e) => e.isExpense && (all || e.person == who)).take(8).toList();
+    final latest = f.entries
+        .where((e) => e.isExpense && !e.isPlanned && (all || e.person == who))
+        .take(8)
+        .toList();
     final byCategory = f.setting('homeShows') != 'latest';
     final monthly = monthName(month, now);
 
@@ -112,7 +117,11 @@ class _HomePageState extends State<HomePage> {
                             ),
                             if (set) ...[
                               const SizedBox(height: 6),
-                              _Bar(used: u.used, theirs: all ? u.used : theirs, budget: u.budget!),
+                              PartsBar([
+                                (all ? u.used : theirs, C.pink),
+                                (all ? 0 : u.used - theirs, C.maroon2),
+                                (over ? 0 : u.left, C.gold),
+                              ]),
                               const SizedBox(height: 8),
                               SizedBox(
                                 width: double.infinity,
@@ -156,6 +165,18 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   const WaitingCard(),
                   _Hidden(
+                    icon: Icons.event_note_outlined,
+                    title: 'Planned payments',
+                    below: aboutDues(duesIn(f, month), monthly),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PlannedPage()),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _Hidden(
+                    icon: Icons.lock_outline,
+                    below: 'Hidden. Tap only when you need it',
                     title: all ? 'Accounts and income' : '$name\'s accounts and income',
                     onTap: () => Navigator.push(
                       context,
@@ -200,43 +221,15 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-class _Bar extends StatelessWidget {
-  const _Bar({required this.used, required this.theirs, required this.budget});
-  final int used, theirs, budget;
-  @override
-  Widget build(BuildContext context) {
-    final whole = used > budget ? used : budget;
-    int flex(int n) => whole == 0 ? 0 : (n * 1000 / whole).round();
-    final parts = [
-      (flex(theirs), C.pink),
-      (flex(used - theirs), C.maroon2),
-      (flex(whole - used), C.gold),
-    ].where((p) => p.$1 > 0).toList();
-    return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          height: 16,
-          child: Row(
-            children: [
-              for (final (i, p) in parts.indexed) ...[
-                if (i > 0) const SizedBox(width: 3),
-                Expanded(
-                  flex: p.$1,
-                  child: ColoredBox(color: p.$2, child: const SizedBox.expand()),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _Hidden extends StatelessWidget {
-  const _Hidden({required this.title, required this.onTap});
-  final String title;
+  const _Hidden({
+    required this.icon,
+    required this.title,
+    required this.below,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title, below;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Material(
@@ -252,14 +245,14 @@ class _Hidden extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: Row(
           children: [
-            const Icon(Icons.lock_outline, color: C.maroon, size: 22),
+            Icon(icon, color: C.maroon, size: 22),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: mid),
-                  const Text('Hidden. Tap only when you need it', style: small),
+                  Text(below, style: small),
                 ],
               ),
             ),

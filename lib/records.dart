@@ -16,9 +16,20 @@ enum Book { budget, kept }
 /// One column. [shown] columns hold names for people to read. They are written
 /// by the app and never read back: the id columns are what the app trusts.
 class Col {
-  const Col(this.title, this.key, {this.number = false, this.shown = false, this.hidden = false});
+  const Col(
+    this.title,
+    this.key, {
+    this.number = false,
+    this.shown = false,
+    this.hidden = false,
+    this.ifAny = false,
+  });
   final String title, key;
   final bool number, shown, hidden;
+
+  /// A number most rows do not have. The cell stays empty then, and a word a
+  /// person typed there does not make the row unreadable.
+  final bool ifAny;
 }
 
 const _tail = [
@@ -82,6 +93,18 @@ enum Tab {
     Col('Type id', 'type', hidden: true),
     Col('Whose id', 'person', hidden: true),
     Col('Order', 'order', number: true, hidden: true),
+    // Since 1.0.6. New columns only ever come last: an earlier version on
+    // another phone does not see them, and leaves them as they are.
+    Col('Card limit', 'limit', number: true, ifAny: true),
+    Col('Bill comes on day', 'billDay', number: true, ifAny: true),
+    Col('Pay by day', 'payDay', number: true, ifAny: true),
+    Col('Last bill', 'billed', number: true, ifAny: true),
+    Col('Last bill of', 'billedOn'),
+    Col('Monthly payment', 'monthly', number: true, ifAny: true),
+    Col('First month', 'first'),
+    Col('Last month', 'until'),
+    Col('Auto debit from', 'autoName', shown: true),
+    Col('Auto debit id', 'autoFrom', hidden: true),
   ]),
   moves(Book.kept, 'Income and moves', [
     Col('Date', 'date'),
@@ -100,6 +123,29 @@ enum Tab {
     Col('Person id', 'person', hidden: true),
     Col('Split', 'split', hidden: true),
     Col('Typed by id', 'typed', hidden: true),
+  ]),
+
+  /// Rent, subscriptions and bills that come again and again. Since 1.0.6.
+  plans(Book.kept, 'Planned payments', [
+    Col('Name', 'name'),
+    Col('Amount', 'amount', number: true),
+    Col('On day', 'day', number: true),
+    Col('Repeats', 'repeats', shown: true),
+    Col('How', 'how', shown: true),
+    Col('Paid from', 'fromName', shown: true),
+    Col('To', 'toName', shown: true),
+    Col('Category', 'planCategory', shown: true),
+    Col('Paid by', 'personName', shown: true),
+    Col('First month', 'first'),
+    Col('Last month', 'until'),
+    ..._tail,
+    Col('Months between', 'every', number: true, hidden: true),
+    Col('Auto debit', 'auto', hidden: true),
+    Col('From id', 'from', hidden: true),
+    Col('To id', 'to', hidden: true),
+    Col('Category id', 'category', hidden: true),
+    Col('Person id', 'person', hidden: true),
+    Col('Order', 'order', number: true, hidden: true),
   ]);
 
   const Tab(this.book, this.title, this.cols);
@@ -210,6 +256,9 @@ extension type Entry(Rec r) {
 
   /// The month it counts in, or [outsideBudget].
   String get month => r.text('month');
+
+  /// Made for something planned, a loan or a card with its own button.
+  bool get isPlanned => id.startsWith('due-');
   List<Part> get parts => readParts(r.text('split')) ?? [Part('', amount)];
 }
 
@@ -240,7 +289,7 @@ extension type Category(Rec r) {
 enum AccountType {
   bank('Bank account', 'Balance now', 1),
   cash('Cash', 'Cash in hand now', 1),
-  card('Credit card', 'To pay now', -1),
+  card('Credit card', 'Used so far and not paid yet', -1),
   savings('Savings or property', 'Worth now', 1),
   lent('Money lent to someone', 'They owe us now', 1),
   loan('Loan we owe', 'Left to pay now', -1);
@@ -260,7 +309,73 @@ extension type Account(Rec r) {
   String get person => r.text('person');
   int get opening => r.number('opening');
   String get since => r.text('date');
+
+  // Zero or empty when nobody typed it. A person may also have typed
+  // something impossible in the sheet.
+  int _day(String key) => switch (r.number(key)) {
+    final n when n >= 1 && n <= 31 => n,
+    _ => 0,
+  };
+
+  int get limit => max(0, r.number('limit'));
+  int get billDay => _day('billDay');
+
+  /// For a card the last day to pay its bill, for a loan the day it is paid.
+  int get payDay => _day('payDay');
+
+  /// What the bank's bill of the day [billedOn] says.
+  int get billed => max(0, r.number('billed'));
+  String get billedOn => r.text('billedOn');
+
+  /// What a loan takes every month, the first month that the app follows, and
+  /// the month of the last payment.
+  int get monthly => max(0, r.number('monthly'));
+  String get first => isMonth(r.text('first')) ? r.text('first') : '';
+  String get until => isMonth(r.text('until')) ? r.text('until') : '';
+
+  /// The account from which the bank takes the payment by itself.
+  String get autoFrom => r.text('autoFrom');
 }
+
+/// A payment that comes again, such as rent or a subscription. It is kept out
+/// of the budget.
+extension type Planned(Rec r) {
+  String get id => r.id;
+  String get name => r.text('name');
+  int get amount => r.number('amount');
+  int get day => r.number('day');
+
+  /// The bank or the card pays it by itself on its day.
+  bool get isAuto => r.text('auto') == 'yes';
+  String get from => r.text('from');
+
+  /// For money that someone in the family gets every month: their account. It
+  /// is not spent yet, so it has no [category].
+  String get to => r.text('to');
+  String get category => r.text('category');
+  String get person => r.text('person');
+  String get first => r.text('first');
+  String get until => isMonth(r.text('until')) ? r.text('until') : '';
+  int get every => max(1, r.number('every'));
+
+  bool isIn(String month) {
+    final n = monthsBetween(first, month);
+    return n >= 0 && n % every == 0 && (until.isEmpty || monthsBetween(month, until) >= 0);
+  }
+}
+
+/// How often something [Planned] can come.
+const repeats = {
+  1: 'Every month',
+  2: 'Every 2 months',
+  3: 'Every 3 months',
+  6: 'Every 6 months',
+  12: 'Every year', //
+};
+
+/// The start of the id of every payment made for [of], a plan or a loan, in
+/// [month]. Two phones that write down the same one make one entry of it.
+String dueId(String of, String month) => 'due-$of-$month';
 
 /// Checks a record that came from a sheet, where a person may have typed over
 /// it. Returns null when the app cannot trust it.
@@ -304,6 +419,9 @@ Rec? checked(Rec r) {
           : null;
     case Tab.accounts:
       return r.text('name').isNotEmpty && readDay(r.text('date')) != null ? r : null;
+    case Tab.plans:
+      final day = r.number('day'), good = day >= 1 && day <= 31 && r.number('amount') >= 0;
+      return good && r.text('name').isNotEmpty && isMonth(r.text('first')) ? r : null;
     case Tab.history:
       return r;
   }

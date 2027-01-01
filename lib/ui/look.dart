@@ -313,6 +313,104 @@ class FieldRow extends StatelessWidget {
   );
 }
 
+/// The top of a page with amounts that stay covered until someone taps Show.
+class CoveredTop extends StatelessWidget {
+  const CoveredTop({
+    super.key,
+    required this.label,
+    required this.amount,
+    required this.shown,
+    required this.onTap,
+    this.below = const [],
+  });
+  final String label, amount;
+  final bool shown;
+  final VoidCallback onTap;
+  final List<Widget> below;
+  @override
+  Widget build(BuildContext context) => Container(
+    color: C.maroon,
+    padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: const TextStyle(fontSize: 15, color: C.onMaroon)),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      amount,
+                      style: const TextStyle(
+                        fontSize: 34,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: C.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(78, 48),
+                shape: const StadiumBorder(),
+                textStyle: const TextStyle(
+                  fontFamily: 'Anek',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: onTap,
+              child: Text(shown ? 'Hide' : 'Show'),
+            ),
+          ],
+        ),
+        ...below,
+      ],
+    ),
+  );
+}
+
+/// Parts of a whole side by side. What they mean is written next to it.
+class PartsBar extends StatelessWidget {
+  const PartsBar(this.parts, {super.key});
+  final List<(int, Color)> parts;
+  @override
+  Widget build(BuildContext context) {
+    final whole = parts.fold(0, (s, p) => s + p.$1);
+    final seen = [
+      for (final (n, color) in parts)
+        if (n > 0 && (n * 1000 / whole).round() > 0) ((n * 1000 / whole).round(), color),
+    ];
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          height: 16,
+          child: Row(
+            children: [
+              for (final (i, p) in seen.indexed) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Expanded(
+                  flex: p.$1,
+                  child: ColoredBox(color: p.$2, child: const SizedBox.expand()),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Note extends StatelessWidget {
   const Note(this.text, {super.key, this.color = C.goldPale, this.icon});
   final String text;
@@ -334,6 +432,10 @@ class Note extends StatelessWidget {
   );
 }
 
+/// Before a page to choose from opens over a form. Otherwise the keyboard comes
+/// up again when it closes, and covers the buttons below.
+void putKeyboardAway() => FocusManager.instance.primaryFocus?.unfocus();
+
 /// Lets the person choose one line. Returns null if they close it.
 Future<T?> choose<T>(
   BuildContext context,
@@ -341,56 +443,59 @@ Future<T?> choose<T>(
   List<(T, String, IconData?)> lines, {
   T? now,
   List<Widget> below = const [],
-}) => showModalBottomSheet<T>(
-  context: context,
-  isScrollControlled: true,
-  builder: (c) => SafeArea(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .75),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
-          ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
+}) {
+  putKeyboardAway();
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .75),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              children: [
-                for (final (value, text, icon) in lines)
-                  Semantics(
-                    selected: value == now,
-                    child: InkWell(
-                      onTap: () => Navigator.pop(c, value),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 54),
-                        child: Row(
-                          children: [
-                            if (icon != null) ...[Pic(icon), const SizedBox(width: 12)],
-                            Expanded(child: Text(text, style: mid)),
-                            if (value == now) const Icon(Icons.check, color: C.maroon),
-                          ],
+              child: Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                children: [
+                  for (final (value, text, icon) in lines)
+                    Semantics(
+                      selected: value == now,
+                      child: InkWell(
+                        onTap: () => Navigator.pop(c, value),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 54),
+                          child: Row(
+                            children: [
+                              if (icon != null) ...[Pic(icon), const SizedBox(width: 12)],
+                              Expanded(child: Text(text, style: mid)),
+                              if (value == now) const Icon(Icons.check, color: C.maroon),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          // Always in sight, however long the list is.
-          if (below.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: below),
-            ),
-        ],
+            // Always in sight, however long the list is.
+            if (below.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: below),
+              ),
+          ],
+        ),
       ),
     ),
-  ),
-);
+  );
+}
 
 const _pics = <String, IconData>{
   'groceries': Icons.shopping_basket_outlined, 'eating': Icons.restaurant, //

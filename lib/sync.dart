@@ -263,6 +263,10 @@ class Syncer extends ChangeNotifier {
     'monthName' when isMonth(r.text('month')) => monthAndYear(r.text('month')),
     'monthName' => r.text('month') == outsideBudget ? 'Not in the budget' : '',
     'typeName' => Account(r).type.title,
+    'autoName' => family.account(r.text('autoFrom')),
+    'repeats' => repeats[Planned(r).every] ?? 'Every ${Planned(r).every} months',
+    'how' => Planned(r).isAuto ? 'Auto debit' : 'We pay it',
+    'planCategory' => family.categoryInFull(r.text('category')),
     'categoryName' when Entry(r).isTransfer => '',
     'categoryName' when Entry(r).parts.length == 1 => family.categoryInFull(
       Entry(r).parts.single.category,

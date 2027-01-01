@@ -2,6 +2,7 @@ library;
 
 import 'package:material_ui/material_ui.dart' hide Tab;
 
+import '../dues.dart';
 import '../family.dart';
 import '../gemini.dart';
 import '../money.dart';
@@ -33,13 +34,23 @@ enum Way {
 /// Adds an entry, or changes [old]. With [draft] it starts from what Gemini
 /// wrote, and gives the saved entry back to the page below.
 class AddEntryPage extends StatefulWidget {
-  const AddEntryPage({super.key, this.old, this.draft, this.way = Way.move, this.borrower = ''});
+  const AddEntryPage({
+    super.key,
+    this.old,
+    this.draft,
+    this.way = Way.move,
+    this.borrower = '',
+    this.paying,
+  });
   final Entry? old;
   final Draft? draft;
 
   /// Starts with this kind of transfer, for the account [borrower].
   final Way way;
   final String borrower;
+
+  /// Starts with this payment filled in.
+  final Paying? paying;
   @override
   State<AddEntryPage> createState() => _AddEntryPageState();
 }
@@ -55,6 +66,9 @@ class _AddEntryPageState extends State<AddEntryPage> {
   String? month;
   late DateTime date;
   bool ready = false, saving = false;
+
+  /// One entry was saved on this page already.
+  bool again = false;
 
   /// Shown above the keys until the person changes something.
   String? wrong;
@@ -100,6 +114,18 @@ class _AddEntryPageState extends State<AddEntryPage> {
           parts = [for (final p in parts) Part(p.category, owed)];
         }
       }
+      if (widget.paying case final p?) {
+        kind = p.isTransfer ? 'Transfer' : 'Expense';
+        _defaults();
+        amount = p.amount;
+        what = p.what;
+        if (p.from.isNotEmpty) from = p.from;
+        to = p.to;
+        if (!p.isTransfer) {
+          parts = [Part(p.category, amount)];
+          month = outsideBudget;
+        }
+      }
       return;
     }
     kind = e.kind;
@@ -124,7 +150,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
     forWhom = everyone;
     person = f.me!.id;
     saved = null;
-    if (way.isSpent || widget.borrower.isNotEmpty) {
+    if (way.isSpent || widget.borrower.isNotEmpty || widget.paying != null) {
       kind = 'Expense';
       way = Way.move;
     }
@@ -152,9 +178,11 @@ class _AddEntryPageState extends State<AddEntryPage> {
       Way.lend => pick('lastExpense', _pays),
       _ => pick(
         'last$kind',
-        (a) => kind == 'Transfer'
-            ? a.type != AccountType.loan && a.type != AccountType.lent
-            : a.type.canPay,
+        (a) => kind != 'Transfer'
+            ? a.type.canPay
+            : widget.paying != null
+            ? _holds(a)
+            : a.type != AccountType.loan && a.type != AccountType.lent,
       ),
     };
     to = kind == 'Income' || way == Way.back
@@ -278,8 +306,13 @@ class _AddEntryPageState extends State<AddEntryPage> {
       });
       return nav.pop();
     }
+    final paying = widget.paying, first = !again;
+    // It pays what it was opened for, unless the person made it another kind.
+    final fits =
+        paying != null &&
+        (paying.isTransfer ? kind == 'Transfer' && to == paying.to : kind == 'Expense');
     final e = await f.addEntry(
-      id: widget.draft?.id,
+      id: widget.draft?.id ?? (first && fits ? paying.id(f) : null),
       kind: kind,
       amount: amount,
       date: date,
@@ -302,6 +335,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
     }
     if (widget.draft != null) return nav.pop(e);
     saving = false;
+    again = true;
     if (mounted) setState(() => saved = e);
   }
 

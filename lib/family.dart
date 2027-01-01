@@ -128,6 +128,10 @@ class Family extends ChangeNotifier {
       [for (final r in _live(Tab.accounts)) Account(r)]
         ..sort((a, b) => a.r.number('order').compareTo(b.r.number('order')));
 
+  List<Planned> get plans =>
+      [for (final r in _live(Tab.plans)) Planned(r)]
+        ..sort((a, b) => a.day != b.day ? a.day.compareTo(b.day) : a.name.compareTo(b.name));
+
   /// Newest day first. On the same day, the last typed comes first.
   List<Entry> get entries =>
       [for (final r in _live(Tab.spending)) Entry(r), for (final r in _live(Tab.moves)) Entry(r)]
@@ -251,6 +255,29 @@ class Family extends ChangeNotifier {
     return b;
   }
 
+  /// Every entry that took from this account or gave to it.
+  Iterable<Entry> entriesOf(String account) =>
+      _live(Tab.spending)
+          .followedBy(_live(Tab.moves))
+          .map(Entry.new)
+          .where((e) => e.from == account || e.to == account);
+
+  /// What was paid for the plan or loan [of] in [month] through its own button.
+  List<Entry> paidFor(String of, String month) => [
+    for (final r in _live(Tab.spending).followedBy(_live(Tab.moves)))
+      if (r.id.startsWith(dueId(of, month))) Entry(r),
+  ];
+
+  /// An id for the next payment of the same month, also after one was deleted.
+  String nextDueId(String of, String month) {
+    final start = dueId(of, month);
+    final n = _all[Tab.spending]!.keys
+        .followedBy(_all[Tab.moves]!.keys)
+        .where((id) => id.startsWith(start))
+        .length;
+    return n == 0 ? start : '$start-${n + 1}';
+  }
+
   List<Entry> incomeFor(String month) => [
     for (final r in _live(Tab.moves))
       if (Entry(r).isIncome && Entry(r).month == month) Entry(r),
@@ -261,6 +288,7 @@ class Family extends ChangeNotifier {
   bool get canSetBudget => me?.isAdult ?? false;
   bool get canInvite => me?.isAdmin ?? false;
   bool get canSetCategories => me?.isAdult ?? false;
+  bool get canPlan => me?.isAdult ?? false;
 
   /// People change only their own entries. An adult also looks after the
   /// entries of someone who has no phone.
@@ -546,11 +574,28 @@ class Family extends ChangeNotifier {
   }
 
   /// [balance] is typed as a plain amount; what we owe is kept below zero.
-  Future<void> addAccount(String name, AccountType type, String person, int balance) => _save([
+  /// [facts] are what a card or a loan has besides, such as its limit.
+  Future<void> addAccount(
+    String name,
+    AccountType type,
+    String person,
+    int balance, {
+    Map<String, Object?> facts = const {},
+  }) => _save([
     _new(Tab.accounts, {
       'name': name.trim(), 'type': type.name, 'person': person, 'opening': balance * type.sign,
-      'date': dayKey(now()), 'order': accounts.length, //
+      'date': dayKey(now()), 'order': accounts.length, ...facts, //
     }),
+  ]);
+
+  /// Writes down what the bank's bill of the day [made] says, or with null
+  /// goes back to adding up the entries.
+  Future<void> setBill(Account card, DateTime made, int? amount) => _save([
+    card.r.change(
+      {'billed': amount ?? 0, 'billedOn': amount == null ? '' : dayKey(made)},
+      now: _stamp,
+      by: setting('me'),
+    ),
   ]);
 
   /// Someone outside the family who borrows from us. Returns their account; it
@@ -575,11 +620,12 @@ class Family extends ChangeNotifier {
     required String name,
     required String person,
     required int balance,
+    Map<String, Object?> facts = const {},
   }) async {
     final current = balances()[a.id] ?? 0, wanted = balance * a.type.sign;
     await _save([
       a.r.change(
-        {'name': name.trim(), 'person': person, 'opening': a.opening + wanted - current},
+        {'name': name.trim(), 'person': person, 'opening': a.opening + wanted - current, ...facts},
         now: _stamp,
         by: setting('me'),
       ),
@@ -592,7 +638,26 @@ class Family extends ChangeNotifier {
     ]);
   }
 
-  bool accountIsUsed(String id) => entries.any((e) => e.from == id || e.to == id);
+  bool accountIsUsed(String id) =>
+      entries.any((e) => e.from == id || e.to == id) ||
+      plans.any((p) => p.from == id || p.to == id) ||
+      accounts.any((a) => a.autoFrom == id);
+
+  /// Adds a planned payment, or changes [old].
+  Future<void> savePlan(Map<String, Object?> v, {Planned? old}) async {
+    if (!canPlan) throw StateError('Only adults');
+    await _save([
+      old == null
+          ? _new(Tab.plans, {...v, 'order': plans.length})
+          : old.r.change(v, now: _stamp, by: setting('me')),
+    ]);
+  }
+
+  /// Payments that were made stay in the book.
+  Future<void> removePlan(Planned p) async {
+    if (!canPlan) throw StateError('Only adults');
+    await _save([p.r.change({}, now: _stamp, by: setting('me'), removed: true)]);
+  }
 
   Future<void> removeAccount(Account a) =>
       _save([a.r.change({}, now: _stamp, by: setting('me'), removed: true)]);

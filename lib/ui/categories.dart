@@ -18,6 +18,7 @@ Future<String?> pickCategory(
   bool split = false,
   bool income = false,
 }) async {
+  putKeyboardAway();
   while (true) {
     final f = context.family;
     final got = await showModalBottomSheet<String>(

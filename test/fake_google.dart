@@ -12,6 +12,20 @@ class FakeGoogle {
   final files = <String, Map<String, List<List<Object?>>>>{};
   final sharedWith = <String, Set<String>>{};
 
+  /// How many columns each tab of a sheet has. Google refuses to read or write
+  /// further to the right.
+  final columns = <String, Map<String, int>>{};
+
+  /// The number of each tab, and the columns the app hid later on.
+  final tabIds = <String, Map<String, int>>{};
+  final hidden = <String, Set<int>>{};
+
+  /// Runs while one phone gives a sheet new tabs and columns.
+  Future<void> Function()? duringWidening;
+
+  /// Columns a new tab has that nobody uses.
+  int spare = 0;
+
   /// Who made a file with the app, or chose it in the app. The app may see a
   /// file only for them, even if it is shared with others too.
   final opened = <String, Set<String>>{};
@@ -105,6 +119,10 @@ class FakeGoogle {
               [for (final c in r['values'] as List) c['userEnteredValue']['stringValue']],
           ],
       };
+      columns[id] = {
+        for (final t in files[id]!.entries)
+          t.key: spare + t.value.fold(2, (most, r) => r.length > most ? r.length : most),
+      };
       sharedWith[id] = {who};
       opened[id] = {who};
       about[id] = _made(who, 'application/vnd.google-apps.spreadsheet');
@@ -157,14 +175,80 @@ class FakeGoogle {
       about[id]!.addAll((body ?? {}).cast());
       return ok({'id': id});
     }
+    final whole = RegExp(r'^/v4/spreadsheets/([^/:]+)(:batchUpdate)?$').firstMatch(path);
+    if (whole != null) {
+      final id = whole[1]!, file = files[id];
+      if (file == null || !sees(id)) return http.Response('{}', 403);
+      final wide = columns[id]!, ids = tabIds.putIfAbsent(id, () => {});
+      for (final (i, t) in file.keys.indexed) {
+        ids.putIfAbsent(t, () => 100 + i);
+      }
+      if (q.method == 'GET') {
+        return ok({
+          'sheets': [
+            for (final t in file.keys)
+              {
+                'properties': {
+                  'sheetId': ids[t],
+                  'title': t,
+                  'gridProperties': {'rowCount': 1000, 'columnCount': wide[t]},
+                },
+              },
+          ],
+        });
+      }
+      final asked = (body!['requests'] as List).cast<Map>();
+      await duringWidening?.call();
+      String? named(Object? tab) => ids.entries.where((e) => e.value == tab).firstOrNull?.key;
+      for (final r in asked) {
+        // Google does all of them or none, and a new tab comes first here.
+        if (r['addSheet'] case final Map a) {
+          final p = a['properties'] as Map, title = p['title'] as String;
+          if (file.containsKey(title) || named(p['sheetId']) != null) {
+            return http.Response('{}', 400);
+          }
+          file[title] = [[]];
+          ids[title] = p['sheetId'] as int;
+          wide[title] = (p['gridProperties'] as Map)['columnCount'] as int;
+        } else if (r['updateSheetProperties'] case final Map u) {
+          if (u['fields'] != 'gridProperties.columnCount') return http.Response('{}', 400);
+          final p = u['properties'] as Map;
+          wide[named(p['sheetId'])!] = (p['gridProperties'] as Map)['columnCount'] as int;
+        } else if (r['updateDimensionProperties'] case final Map u) {
+          final at = u['range'] as Map, tab = named(at['sheetId'])!;
+          if (u['fields'] != 'hiddenByUser' || at['dimension'] != 'COLUMNS') {
+            return http.Response('{}', 400);
+          }
+          if ((at['endIndex'] as int) > wide[tab]!) return http.Response('{}', 400);
+          hidden.putIfAbsent('$id $tab', () => {}).add(at['startIndex'] as int);
+        } else if (r['updateCells'] case final Map u) {
+          final at = u['start'] as Map, tab = named(at['sheetId'])!;
+          final row = file[tab]![at['rowIndex'] as int], from = at['columnIndex'] as int;
+          final cells = ((u['rows'] as List).single as Map)['values'] as List;
+          if (from + cells.length > wide[tab]!) return http.Response('{}', 400);
+          while (row.length < from + cells.length) {
+            row.add('');
+          }
+          for (final (i, c) in cells.indexed) {
+            row[from + i] = ((c as Map)['userEnteredValue'] as Map)['stringValue'];
+          }
+        } else {
+          return http.Response('{}', 400);
+        }
+      }
+      return ok({});
+    }
     final sheet = RegExp(r'^/v4/spreadsheets/([^/]+)/(.*)$').firstMatch(path);
     if (sheet != null) {
       final id = sheet[1]!, rest = sheet[2]!, file = files[id];
       if (file == null || !sees(id)) return http.Response('{}', 403);
+      bool fits(String range) {
+        final r = _parse(range);
+        return file.containsKey(r.tab) && r.last <= columns[id]![r.tab]!;
+      }
+
       if (rest == 'values:batchGet') {
-        if (args['ranges']!.any((r) => !file.containsKey(_parse(r).tab))) {
-          return http.Response('{}', 400);
-        }
+        if (!args['ranges']!.every(fits)) return http.Response('{}', 400);
         return ok({
           'valueRanges': [
             for (final r in args['ranges']!) {'range': r, 'values': _read(file, r)},
@@ -173,6 +257,7 @@ class FakeGoogle {
       }
       if (rest == 'values:batchUpdate') {
         for (final d in body!['data'] as List) {
+          if (!fits(d['range'] as String)) return http.Response('{}', 400);
           _write(file, d['range'] as String, (d['values'] as List).cast());
         }
         return ok({});
@@ -189,8 +274,7 @@ class FakeGoogle {
         return ok({});
       }
       if (rest.startsWith('values/')) {
-        final range = _parse(rest.substring(7));
-        if (!file.containsKey(range.tab)) return http.Response('{}', 400);
+        if (!fits(rest.substring(7))) return http.Response('{}', 400);
         return ok({'values': _read(file, rest.substring(7))});
       }
     }
@@ -226,12 +310,13 @@ class FakeGoogle {
       if (e.value['type'] == 'application/vnd.google-apps.folder') e.key,
   ];
 
-  ({String tab, int from, int to}) _parse(String range) {
+  ({String tab, int from, int to, int last}) _parse(String range) {
     final m = RegExp(r"^'?([^'!]+)'?!([A-Z])(\d+)?(?::([A-Z])(\d+)?)?$").firstMatch(range)!;
     return (
       tab: m[1]!,
       from: int.parse(m[3] ?? '1'),
       to: int.parse(m[5] ?? (m[4] == null ? m[3]! : '99999')),
+      last: (m[4] ?? m[2]!).codeUnitAt(0) - 64,
     );
   }
 
@@ -239,8 +324,8 @@ class FakeGoogle {
   List<List<Object?>> _read(Map<String, List<List<Object?>>> file, String range) {
     final r = _parse(range), rows = file[r.tab]!;
     final out = [
-      for (var i = r.from - 1; i < rows.length && i < r.to; i++)
-        rows[i].sublist(0, rows[i].lastIndexWhere((c) => '${c ?? ''}'.isNotEmpty) + 1),
+      for (final row in rows.take(r.to).skip(r.from - 1).map((x) => x.take(r.last).toList()))
+        row.sublist(0, row.lastIndexWhere((c) => '${c ?? ''}'.isNotEmpty) + 1),
     ];
     while (out.isNotEmpty && out.last.isEmpty) {
       out.removeLast();
@@ -254,7 +339,9 @@ class FakeGoogle {
       while (rows.length < r.from + i) {
         rows.add([]);
       }
-      rows[r.from - 1 + i] = [...v];
+      // The cells to the right of what is written stay as they are.
+      final old = rows[r.from - 1 + i];
+      rows[r.from - 1 + i] = [...v, ...old.skip(v.length)];
     }
   }
 

@@ -10,6 +10,7 @@ NEW ENTRIES
 5. I must say the amount, what it was for and how it was paid. Ask if one is missing. Use today's date if I give none.
 6. Choose the category from the "Lists" tab of the same sheet, and a sub-category too if one fits. "Under Groceries" means it is a sub-category of Groceries. Skip rows marked Deleted, and rows that say "Income". If none fits, ask me.
    Cash withdrawals, and money lent or paid back, are not expenses. Tell me to add them in the app.
+   Credit card bills, loan payments (EMI), and planned payments such as rent or a subscription are not new expenses either. Tell me to open "Planned payments" in the app and mark them as paid there.
 7. Read the entry back to me and wait for my "yes".
 8. Then add one Google Task per entry. Put the whole line in the title of the task, in exactly this form:
    FB | Expense | 640 | Groceries: Vegetables | Cash | 2026-12-31 | from the market

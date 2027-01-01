@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.5.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.6.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -93,6 +93,33 @@ You can skip "Verify branding". It is only for showing the app's name and logo o
 **Categories:** on the **Family** page tap **Categories** to add, rename or remove a category or sub-category, for expenses and for income. Only an adult can do this, and it changes for the whole family. When you add an expense, tap the category first and then the sub-category.
 
 **Money to someone, and cash:** tap **+**, then **Transfer**, and choose what it is. Withdrawing cash and lending do not use the budget, because it is still your money. Money given for good counts as spending. If someone will not pay back, open **Accounts and income**, tap their name and choose **They will not pay it back**.
+
+**Planned payments:** on **Home** tap **Planned payments**, then **Plan a payment**. An adult can plan three kinds:
+
+- **Rent, a subscription or a bill.** Type the amount and the day of the month. Choose if you pay it yourselves or by auto debit, how often it repeats, and the first and last month.
+- **Money for someone in the family.** It goes to their account each time. It uses the budget only when they spend it.
+- **A loan or EMI.**
+
+Planned payments are not in the budget. Home shows only how many are open, never an amount. Each payment shows how it stands:
+
+| Sign | Meaning |
+| --- | --- |
+| Planned | Its day is still to come |
+| To pay | You can pay it now |
+| In progress | The day of the auto debit is here. Look at your bank, then tap **Yes, it was debited** |
+| Late | Its day is over and nobody marked it as paid |
+| Paid | Done |
+
+The app can't see your bank. So it never marks a payment as paid by itself, also not an auto debit. Tap the payment, then **I paid it**. If the amount, account or date was another one, choose **Another amount, account or date**. A payment that is still open from last month stays on the list.
+
+If you already add rent or a bill as a normal expense, stop doing that once you plan it. Otherwise it is in the book twice.
+
+**Credit cards and loans:** open **Accounts and income**, tap the card or loan, and choose **Change this card** or **Change this loan**.
+
+- For a card, type the limit, the day the bill comes and the last day to pay. The app adds up each bill from your entries. If the bank's bill says another amount, type that. The app then tells you how much is missing in your entries.
+- For a loan, type the monthly payment, its day and the months left. A payment lowers the balance by the whole amount, but the bank also adds interest. So correct the balance when the bank tells you a new one.
+
+**After the update to 1.0.6:** the app adds a tab "Planned payments" and some columns to the "Kept aside" sheet by itself. Update every phone in the family. A phone with an older version keeps working, but it does not show planned payments, and there a paid rent looks like a normal entry.
 
 Please don't rename the columns in the sheets or delete rows. Changing an amount by hand is fine; the app follows it.
 

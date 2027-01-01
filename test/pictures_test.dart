@@ -6,6 +6,8 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:family_book/dues.dart';
+import 'package:family_book/records.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Tab;
@@ -129,6 +131,156 @@ void main() {
       await tap(t, 'Vegetables');
       await cam.shoot();
       await cam.save('$kind-7-change-categories');
+      await p.close(t);
+    });
+
+    testWidgets('$kind: cards and loans', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      final f = p.family;
+      Account acc(String n) => f.accounts.firstWhere((a) => a.name == n);
+      Future<void> facts(String n, Map<String, Object?> all) => f.changeAccount(
+        acc(n),
+        name: n,
+        person: acc(n).person,
+        balance: -f.balances()[acc(n).id]!,
+        facts: all,
+      );
+      Future<void> look(String name) async {
+        await tap(t, find.textContaining(RegExp('^$name')).first);
+        await cam.shoot();
+        await tap(t, 'Show');
+        await cam.shoot();
+        await t.drag(find.byType(ListView).last, const Offset(0, -900));
+        await cam.shoot();
+      }
+
+      await facts('Credit card', {'limit': 100000, 'billDay': 15, 'payDay': 5});
+      await p.show(t, size: size, text: text);
+      await tap(t, 'Accounts and income');
+      await cam.shoot();
+      await look('Credit card');
+      await reach(t, 'The bank\'s bill says another amount');
+      await t.enterText(find.byType(TextField), '3350');
+      await cam.shoot();
+      await tap(t, 'Save');
+      await cam.shoot();
+      await cam.save('$kind-9-card');
+      cam.shots.clear();
+      await reach(t, 'Change this card');
+      await cam.shoot();
+      await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await cam.shoot();
+      await tap(t, 'Save');
+      await tap(t, find.byType(BackButton));
+      await t.drag(find.byType(ListView).last, const Offset(0, -900));
+      await t.pumpAndSettle();
+      await look('Home loan');
+      await cam.save('$kind-10-change-card');
+      cam.shots.clear();
+      await facts('Home loan', {'monthly': 21500, 'payDay': 20, 'until': '2036-04'});
+      await t.drag(find.byType(ListView).last, const Offset(0, 900));
+      await cam.shoot();
+      await t.drag(find.byType(ListView).last, const Offset(0, -900));
+      await cam.shoot();
+      await reach(t, 'Change this loan');
+      await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await cam.shoot();
+      await tap(t, 'Save');
+      p.now = DateTime(2026, 12, 21, 9);
+      await t.drag(find.byType(ListView).last, const Offset(0, 900));
+      await t.pumpAndSettle();
+      await f.set('x', 'x');
+      await cam.shoot();
+      await reach(t, 'I paid for December');
+      await cam.shoot();
+      await tap(t, 'Save');
+      await tap(t, 'Done');
+      await cam.shoot();
+      await cam.save('$kind-11-loan');
+      await p.close(t);
+    });
+
+    testWidgets('$kind: planned payments', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      final f = p.family;
+      Account acc(String n) => f.accounts.firstWhere((a) => a.name == n);
+      Future<void> facts(String n, Map<String, Object?> all) => f.changeAccount(
+        acc(n),
+        name: n,
+        person: acc(n).person,
+        balance: -f.balances()[acc(n).id]!,
+        facts: all,
+      );
+      Future<void> plan(String n, int amount, int day, String cat, {bool auto = false}) =>
+          f.savePlan({
+            'name': n,
+            'amount': amount,
+            'day': day,
+            'from': acc('Ravi\'s bank').id,
+            'category': cat,
+            'person': f.me!.id, 'first': '2026-12', 'every': 1, 'auto': auto ? 'yes' : '', //
+          });
+
+      await p.show(t, size: size, text: text);
+      await tap(t, 'Planned payments');
+      await cam.shoot();
+      await tap(t, 'Plan a payment');
+      await cam.shoot();
+      await tap(t, 'Money for someone in the family');
+      await cam.shoot();
+      await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await cam.shoot();
+      await tap(t, 'Save');
+      await cam.shoot();
+      Navigator.of(t.element(find.byType(Scaffold).last)).pop();
+      await t.pumpAndSettle();
+      await cam.save('$kind-12-plan');
+      cam.shots.clear();
+
+      await facts('Credit card', {'limit': 100000, 'billDay': 1, 'payDay': 20});
+      await facts('Home loan', {
+        'monthly': 21500, 'payDay': 18, 'until': '2036-04', 'autoFrom': acc('Ravi\'s bank').id, //
+      });
+      await plan('House rent', 15000, 5, 'rent.rent');
+      await plan('Netflix', 649, 25, 'fun', auto: true);
+      await plan('School bus', 1800, 28, 'school');
+      await plan('Broadband', 799, 10, 'bills');
+      await duesIn(f, '2026-12').firstWhere((d) => d.name == 'Broadband').paying().save(f);
+      await f.savePlan({
+        'name': 'For Priya', 'amount': 10000, 'day': 30, 'from': acc('Ravi\'s bank').id,
+        'to': acc('Priya\'s bank').id, 'person': f.me!.id, 'first': '2026-12', 'every': 1, //
+      });
+      await tap(t, find.byType(BackButton));
+      await cam.shoot();
+      await tap(t, 'Planned payments');
+      await cam.shoot();
+      await tap(t, 'Show');
+      await cam.shoot();
+      await t.drag(find.byType(ListView).last, const Offset(0, -900));
+      await cam.shoot();
+      await reach(t, 'House rent');
+      await cam.shoot();
+      await tap(t, 'I paid it');
+      await cam.shoot();
+      await cam.save('$kind-13-planned');
+      cam.shots.clear();
+      await t.pump(const Duration(seconds: 6));
+      await reach(t, 'Home loan');
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await reach(t, 'For Priya');
+      await cam.shoot();
+      await tap(t, 'Another amount, account or date');
+      await cam.shoot();
+      await tap(t, find.byType(BackButton));
+      await reach(t, 'January 2027');
+      await cam.shoot();
+      await reach(t, 'Netflix');
+      await tap(t, 'Change this plan');
+      await cam.shoot();
+      await cam.save('$kind-14-planned-more');
       await p.close(t);
     });
 

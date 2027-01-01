@@ -1,10 +1,13 @@
 library;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' hide Tab;
 
+import '../dues.dart';
 import '../money.dart';
 import '../records.dart';
 import 'add_entry.dart';
+import 'dues.dart';
 import 'look.dart';
 import 'scope.dart';
 
@@ -93,13 +96,20 @@ class _AccountsPageState extends State<AccountsPage> {
           line(
             a.name,
             switch (a.type) {
-              AccountType.card => 'to pay',
-              AccountType.loan => 'left to pay',
+              AccountType.card => aboutCard(CardNow(f, a), now),
+              AccountType.loan => aboutLoan(LoanNow(f, a)),
               AccountType.lent => 'owes us',
               _ => '',
             },
             balances[a.id]!,
-            onTap: f.canSetBudget ? () => editAccount(context, old: a) : null,
+            onTap: a.type == AccountType.card || a.type == AccountType.loan
+                ? () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => DuesPage(a.id, show: show)),
+                  )
+                : f.canSetBudget
+                ? () => editAccount(context, old: a)
+                : null,
           ),
       ];
     }
@@ -108,50 +118,11 @@ class _AccountsPageState extends State<AccountsPage> {
       appBar: AppBar(title: Text(all ? 'All accounts' : '${f.person(widget.who)}\'s accounts')),
       body: Column(
         children: [
-          Container(
-            color: C.maroon,
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'What we own, minus what we owe',
-                        style: TextStyle(fontSize: 15, color: C.onMaroon),
-                      ),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          amt(sum(accounts)),
-                          style: const TextStyle(
-                            fontSize: 34,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            color: C.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(78, 48),
-                    shape: const StadiumBorder(),
-                    textStyle: const TextStyle(
-                      fontFamily: 'Anek',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onPressed: () => setState(() => show = !show),
-                  child: Text(show ? 'Hide' : 'Show'),
-                ),
-              ],
-            ),
+          CoveredTop(
+            label: 'What we own, minus what we owe',
+            amount: amt(sum(accounts)),
+            shown: show,
+            onTap: () => setState(() => show = !show),
           ),
           Expanded(
             child: ListView(
@@ -185,7 +156,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Tap an account to correct its name or balance.',
+                    'Tap an account to see more, or to correct its name or balance.',
                     textAlign: TextAlign.center,
                     style: small,
                   ),
@@ -199,16 +170,18 @@ class _AccountsPageState extends State<AccountsPage> {
   }
 }
 
-/// Adds an account, or corrects [old].
-Future<void> editAccount(BuildContext context, {Account? old}) => showModalBottomSheet(
-  context: context,
-  isScrollControlled: true,
-  builder: (_) => _AccountSheet(old: old),
-);
+/// Adds an account, of this [type] if it is given, or corrects [old].
+Future<void> editAccount(BuildContext context, {Account? old, AccountType? type}) =>
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _AccountSheet(old: old, type: type),
+    );
 
 class _AccountSheet extends StatefulWidget {
-  const _AccountSheet({this.old});
+  const _AccountSheet({this.old, this.type});
   final Account? old;
+  final AccountType? type;
   @override
   State<_AccountSheet> createState() => _AccountSheetState();
 }
@@ -216,16 +189,111 @@ class _AccountSheet extends StatefulWidget {
 class _AccountSheetState extends State<_AccountSheet> {
   late final name = TextEditingController(text: widget.old?.name ?? '');
   final amount = TextEditingController();
-  late AccountType type = widget.old?.type ?? AccountType.bank;
+  late AccountType type = widget.old?.type ?? widget.type ?? AccountType.bank;
   String? whose;
   String? wrong;
 
+  // A card's limit or a loan's monthly payment, and what goes with them. All
+  // of it may stay empty.
+  final sum = TextEditingController(), billDay = TextEditingController();
+  final payDay = TextEditingController(), months = TextEditingController();
+  late String autoFrom = widget.old?.autoFrom ?? '';
+  bool ready = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final old = widget.old;
+    if (ready || old == null) return;
+    ready = true;
+    String days(int n) => n == 0 ? '' : '$n';
+    final money = type == AccountType.card ? old.limit : old.monthly;
+    sum.text = money == 0 ? '' : rupees(money).substring(1);
+    billDay.text = days(old.billDay);
+    payDay.text = days(old.payDay);
+    if (old.until.isNotEmpty) months.text = '${LoanNow(context.family, old).months}';
+  }
+
   @override
   void dispose() {
-    name.dispose();
-    amount.dispose();
+    for (final c in [name, amount, sum, billDay, payDay, months]) {
+      c.dispose();
+    }
     super.dispose();
   }
+
+  int _number(TextEditingController c) => int.tryParse(c.text) ?? 0;
+
+  /// The first month the app follows this loan: from when its payments were
+  /// typed, as those before are paid or known to nobody.
+  String get _first {
+    final old = widget.old;
+    if (readRupees(sum.text) == 0) return '';
+    if (old != null && old.monthly > 0) return old.first;
+    return LoanNow.firstFrom(context.family.now(), _number(payDay));
+  }
+
+  /// The month of a loan's last payment, from how many are left.
+  String get _until {
+    final f = context.family, n = _number(months), old = widget.old;
+    if (n == 0) return '';
+    // The loan as it will be, to know which payment comes next.
+    final loan = Rec(
+      Tab.accounts,
+      old?.id ?? 'new',
+      {
+        'date': dayKey(f.now()), ...?old?.r.v, 'monthly': readRupees(sum.text), //
+        'payDay': _number(payDay), 'first': _first, 'until': '',
+      },
+      at: 1,
+      by: '',
+    );
+    return addMonths(LoanNow(f, Account(loan)).month, n - 1);
+  }
+
+  String? get _wrongFacts {
+    final days = [if (type == AccountType.card) billDay, payDay];
+    if (days.any((c) => c.text.isNotEmpty && (_number(c) < 1 || _number(c) > 31))) {
+      return 'A day is a number from 1 to 31.';
+    }
+    if (type == AccountType.card && payDay.text.isNotEmpty && billDay.text.isEmpty) {
+      return 'Type also the day the bill comes.';
+    }
+    if (autoFrom.isNotEmpty && payDay.text.isEmpty) return 'Type also the day of the auto debit.';
+    if (type != AccountType.loan) return null;
+    if (_number(months) > 600) return 'That is more than 50 years. Check the months left.';
+    if (sum.text.isEmpty && (payDay.text.isNotEmpty || months.text.isNotEmpty)) {
+      return 'Type also the monthly payment.';
+    }
+    return null;
+  }
+
+  Map<String, Object?> get _facts => switch (type) {
+    AccountType.card => {
+      'limit': readRupees(sum.text), 'billDay': _number(billDay), 'payDay': _number(payDay),
+      'autoFrom': autoFrom, //
+    },
+    AccountType.loan => {
+      'monthly': readRupees(sum.text), 'payDay': _number(payDay), 'first': _first,
+      'until': _until, 'autoFrom': autoFrom, //
+    },
+    _ => const {},
+  };
+
+  Widget _small(TextEditingController c, String label, {String? help}) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: TextField(
+      controller: c,
+      onChanged: (_) => setState(() {}),
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(3), //
+      ],
+      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+      decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -283,6 +351,47 @@ class _AccountSheetState extends State<_AccountSheet> {
                 type.ask,
                 help: old == null ? null : 'Leave it empty to keep the balance as it is',
               ),
+              if (type == AccountType.card) ...[
+                const SizedBox(height: 16),
+                RupeeField(sum, 'Limit of the card'),
+                _small(
+                  billDay,
+                  'The bill comes on day',
+                  help: 'Such as 15. It is on your last bill',
+                ),
+                _small(payDay, 'Pay the bill by day', help: 'Such as 5, for the 5th'),
+              ],
+              if (type == AccountType.loan) ...[
+                const SizedBox(height: 16),
+                RupeeField(sum, 'Monthly payment', onChanged: (_) => setState(() {})),
+                _small(payDay, 'Paid on day', help: 'Such as 5, for the 5th of the month'),
+                _small(
+                  months,
+                  'Months left to pay',
+                  help: _until.isEmpty
+                      ? 'With this month, if it is not paid yet'
+                      : 'The last payment is in ${monthAndYear(_until)}',
+                ),
+              ],
+              if (type == AccountType.card || type == AccountType.loan)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: FieldRow(
+                    'How',
+                    autoFrom.isEmpty
+                        ? 'We pay it ourselves'
+                        : 'Auto debit from ${f.account(autoFrom)}',
+                    onTap: () async {
+                      final got = await choose<String>(context, 'How is it paid?', [
+                        ('', 'We pay it ourselves', Icons.touch_app_outlined),
+                        for (final a in f.accounts)
+                          if (a.type == AccountType.bank)
+                            (a.id, 'Auto debit from ${a.name}', Icons.autorenew),
+                      ], now: autoFrom);
+                      if (got != null) setState(() => autoFrom = got);
+                    },
+                  ),
+                ),
               const SizedBox(height: 8),
               const Text(
                 'Never type a card number, PIN or password anywhere in this app.',
@@ -299,9 +408,16 @@ class _AccountSheetState extends State<_AccountSheet> {
                   if (name.text.trim().isEmpty) {
                     return setState(() => wrong = 'Give the account a name.');
                   }
+                  if (_wrongFacts case final no?) return setState(() => wrong = no);
                   final nav = Navigator.of(context);
                   if (old == null) {
-                    await f.addAccount(name.text, type, whose!, readRupees(amount.text));
+                    await f.addAccount(
+                      name.text,
+                      type,
+                      whose!,
+                      readRupees(amount.text),
+                      facts: _facts,
+                    );
                   } else {
                     await f.changeAccount(
                       old,
@@ -310,6 +426,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                       balance: amount.text.isEmpty
                           ? (f.balances()[old.id] ?? 0) * type.sign
                           : readRupees(amount.text),
+                      facts: _facts,
                     );
                   }
                   nav.pop();
@@ -340,7 +457,7 @@ class _AccountSheetState extends State<_AccountSheet> {
                     final nav = Navigator.of(context);
                     if (f.accountIsUsed(old.id)) {
                       return setState(
-                        () => wrong = 'Entries still use this account, so it can\'t be removed.',
+                        () => wrong = 'Entries or planned payments still use this account, so it can\'t be removed.',
                       );
                     }
                     await f.removeAccount(old);

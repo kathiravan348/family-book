@@ -94,6 +94,11 @@ class SheetRow {
 
 const _bookTitles = {Book.budget: 'Family budget', Book.kept: 'Kept aside'};
 const _aboutKind = 'Family book app';
+
+/// How the sheets are laid out, written on their About tab. It goes up when
+/// that sheet gets new tabs or columns: 2 since 1.0.6, for cards, loans and
+/// planned payments.
+const _layouts = {Book.budget: '1', Book.kept: '2'};
 const folderTitle = 'Family book';
 const _sheetType = 'application/vnd.google-apps.spreadsheet';
 const _folderType = 'application/vnd.google-apps.folder';
@@ -104,6 +109,9 @@ class Sheets {
   final Access access;
   final http.Client client;
   String? email;
+
+  /// The sheets that are known to have every column.
+  final _wide = <String>{};
 
   static const _sheets = 'https://sheets.googleapis.com/v4/spreadsheets';
   static const _drive = 'https://www.googleapis.com/drive/v3';
@@ -186,14 +194,15 @@ class Sheets {
 
   // ---- making and finding the two sheets ----
 
+  static Map<String, Object?> _cell(String s, {bool bold = false}) => {
+    'userEnteredValue': {'stringValue': s},
+    if (bold)
+      'userEnteredFormat': {
+        'textFormat': {'bold': true},
+      },
+  };
+
   Future<String> create(Book book, String familyId) async {
-    Map<String, Object?> cell(String s, {bool bold = false}) => {
-      'userEnteredValue': {'stringValue': s},
-      if (bold)
-        'userEnteredFormat': {
-          'textFormat': {'bold': true},
-        },
-    };
     final tabs = Tab.values.where((t) => t.book == book);
     final r = await _call(
       'POST',
@@ -211,7 +220,7 @@ class Sheets {
                 {
                   'rowData': [
                     {
-                      'values': [for (final c in t.cols) cell(c.title, bold: true)],
+                      'values': [for (final c in t.cols) _cell(c.title, bold: true)],
                     },
                   ],
                   'columnMetadata': [
@@ -233,11 +242,16 @@ class Sheets {
               {
                 'rowData': [
                   {
-                    'values': [cell(_aboutKind), cell(book.name), cell(familyId), cell('1')],
+                    'values': [
+                      _cell(_aboutKind), _cell(book.name), _cell(familyId), //
+                      _cell(_layouts[book]!),
+                    ],
                   },
                   {
                     'values': [
-                      cell('Please make changes only in the app. Do not delete or move rows here.'),
+                      _cell(
+                        'Please make changes only in the app. Do not delete or move rows here.',
+                      ),
                     ],
                   },
                 ],
@@ -398,9 +412,102 @@ class Sheets {
     }
   }
 
+  /// Gives a sheet that an earlier version made the tabs and columns it does
+  /// not have yet. Nothing that is in it moves.
+  Future<void> _widen(String id, Book book) async {
+    if (_layouts[book] == '1' || _wide.contains(id)) return;
+    if (await _layoutOf(id) < int.parse(_layouts[book]!)) {
+      final r = await _call(
+        'GET',
+        '$_sheets/$id?fields=sheets.properties(sheetId,title,gridProperties)',
+      );
+      final tabs = {
+        for (final s in (r['sheets'] as List).cast<Map>())
+          (s['properties'] as Map)['title']: s['properties'] as Map,
+      };
+      final ask = <Map<String, Object?>>[];
+      for (final t in Tab.values.where((t) => t.book == book)) {
+        final wide = {'columnCount': t.cols.length}, there = tabs[t.title];
+        var tab = there?['sheetId'] as int? ?? 7000 + t.index;
+        while (there == null && tabs.values.any((p) => p['sheetId'] == tab)) {
+          tab++;
+        }
+        if (there == null) {
+          ask.add({
+            'addSheet': {
+              'properties': {
+                'sheetId': tab,
+                'title': t.title,
+                'gridProperties': {'rowCount': 1000, 'frozenRowCount': 1, ...wide},
+              },
+            },
+          });
+        } else if (((there['gridProperties'] as Map)['columnCount'] as int) < t.cols.length) {
+          ask.add({
+            'updateSheetProperties': {
+              'properties': {'sheetId': tab, 'gridProperties': wide},
+              'fields': 'gridProperties.columnCount',
+            },
+          });
+        }
+        ask.add(_words(tab, [for (final c in t.cols) c.title], bold: true));
+        for (final (i, c) in t.cols.indexed) {
+          if (!c.hidden) continue;
+          ask.add({
+            'updateDimensionProperties': {
+              'range': {'sheetId': tab, 'dimension': 'COLUMNS', 'startIndex': i, 'endIndex': i + 1},
+              'properties': {'hiddenByUser': true},
+              'fields': 'hiddenByUser',
+            },
+          });
+        }
+      }
+      if (tabs['About'] case final p?) {
+        ask.add(_words(p['sheetId'] as int, [_layouts[book]!], from: 3));
+      }
+      try {
+        await _call('POST', '$_sheets/$id:batchUpdate', body: {'requests': ask});
+      } on GoogleTrouble catch (e) {
+        // Another phone may have done all of it a moment before.
+        if (e.kind != Trouble.other || await _layoutOf(id) < int.parse(_layouts[book]!)) rethrow;
+      }
+    }
+    _wide.add(id);
+  }
+
+  Future<int> _layoutOf(String id) async {
+    try {
+      final r = await _call('GET', '$_sheets/$id/values/${Uri.encodeComponent('About!A1:D1')}');
+      final row = (r['values'] as List?)?.firstOrNull as List? ?? const [];
+      return row.length < 4 ? 1 : int.tryParse('${row[3]}') ?? 1;
+    } on GoogleTrouble catch (e) {
+      if (e.kind == Trouble.other) return 1; // someone took the About tab out
+      rethrow;
+    }
+  }
+
+  /// Writes words in the first row, from the column [from] on.
+  static Map<String, Object?> _words(
+    int tab,
+    List<String> all, {
+    int from = 0,
+    bool bold = false,
+  }) => {
+    'updateCells': {
+      'start': {'sheetId': tab, 'rowIndex': 0, 'columnIndex': from},
+      'rows': [
+        {
+          'values': [for (final s in all) _cell(s, bold: bold)],
+        },
+      ],
+      'fields': 'userEnteredValue${bold ? ',userEnteredFormat.textFormat.bold' : ''}',
+    },
+  };
+
   // ---- rows ----
 
   Future<Map<Tab, List<SheetRow>>> read(String id, Book book) async {
+    await _widen(id, book);
     final tabs = Tab.values.where((t) => t.book == book).toList();
     final ranges = tabs.map(
       (t) => 'ranges=${Uri.encodeQueryComponent("'${t.title}'!A2:${t.lastLetter}")}',
@@ -426,7 +533,7 @@ class Sheets {
       final x = row[i];
       if (c.number) {
         final n = x is num ? x : num.tryParse('$x'.replaceAll(RegExp(r'[₹,\s]'), ''));
-        if (n == null && '$x'.isNotEmpty) return null;
+        if (n == null && '$x'.isNotEmpty && !c.ifAny) return null;
         v[c.key] = n?.round() ?? 0;
       } else {
         v[c.key] = '$x';
@@ -448,6 +555,7 @@ class Sheets {
           'by' => r.by,
           'at' => DateTime.fromMillisecondsSinceEpoch(r.at, isUtc: true).toIso8601String(),
           'status' => r.removed ? 'Deleted' : '',
+          _ when c.ifAny && r.number(c.key) == 0 => '',
           _ => c.number ? r.number(c.key) : r.text(c.key),
         },
   ];

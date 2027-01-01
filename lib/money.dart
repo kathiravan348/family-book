@@ -47,14 +47,18 @@ DateTime? readDay(String s) {
 
 bool isMonth(String s) => RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(s);
 
-String nextMonth(String key) {
+String addMonths(String key, int n) {
   final y = int.parse(key.substring(0, 4)), m = int.parse(key.substring(5));
-  return monthKey(DateTime(y, m + 1));
+  return monthKey(DateTime(y, m + n));
 }
 
-String monthBefore(String key) {
-  final y = int.parse(key.substring(0, 4)), m = int.parse(key.substring(5));
-  return monthKey(DateTime(y, m - 1));
+String nextMonth(String key) => addMonths(key, 1);
+String monthBefore(String key) => addMonths(key, -1);
+
+/// 1 from December to January, below zero when [to] is earlier.
+int monthsBetween(String from, String to) {
+  int count(String key) => int.parse(key.substring(0, 4)) * 12 + int.parse(key.substring(5));
+  return count(to) - count(from);
 }
 
 /// "December", or "December 2025" when it is not this year.
@@ -72,11 +76,12 @@ int daysIn(String month) {
   return DateTime(y, m + 1, 0).day;
 }
 
+/// "12 December", with the year only when it is not this year.
+String shortDay(DateTime d, DateTime now) =>
+    '${d.day} ${_months[d.month - 1]}${d.year == now.year ? '' : ' ${d.year}'}';
+
 /// "Saturday 12 December", with the year only when it is not this year.
-String longDay(DateTime d, DateTime now) {
-  final s = '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
-  return d.year == now.year ? s : '$s ${d.year}';
-}
+String longDay(DateTime d, DateTime now) => '${_days[d.weekday - 1]} ${shortDay(d, now)}';
 
 /// "Today, 18 December" and "Yesterday, 17 December" where they fit.
 String nearDay(DateTime d, DateTime now) {
