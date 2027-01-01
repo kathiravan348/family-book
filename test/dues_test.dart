@@ -622,7 +622,7 @@ void main() {
         expect([again.sync.trouble, again.family.accounts.length], [null, 3]);
         expect(rows().first.length, Tab.accounts.cols.length);
         expect(rows().first[12], 'Card limit');
-        expect(google.files[kept()]!['About']!.first[3], '2');
+        expect(google.files[kept()]!['About']!.first[3], '3');
         expect(google.columns[kept()]!['Accounts'], spare == 0 ? 22 : 12 + spare);
 
         // The new tab is there, with its technical columns out of sight.
@@ -642,6 +642,46 @@ void main() {
         await again.family.store.close();
       });
     }
+
+    test('a sheet of version 1.0.6 gets the columns for people outside the book', () async {
+      p.later();
+      await f.savePlan({
+        'name': 'Rent', 'amount': 15000, 'day': 1, 'from': acc('Bank').id, 'category': 'rent',
+        'person': f.me!.id, 'first': '2026-11', 'every': 1, //
+      });
+      await ravi.sync.run();
+      final file = google.files[kept()]!, plans = file['Planned payments']!;
+      for (final r in plans) {
+        if (r.length > 22) r.removeRange(22, r.length);
+      }
+      google.columns[kept()]!['Planned payments'] = 22;
+      file['About']!.first[3] = '2';
+
+      final again = TestPhone(google: google)..now = p.now;
+      await again.family.load();
+      await again.sync.open('ravi@example.com', (await again.sync.find('ravi@example.com')).single);
+      expect([again.sync.trouble, again.family.plans.single.name], [null, 'Rent']);
+      expect(google.columns[kept()]!['Planned payments'], Tab.plans.cols.length);
+      expect(file['About']!.first[3], '3');
+
+      again.later();
+      final mom = await again.family.addOutsider('Mom', again.family.me!.id);
+      await again.family.savePlan({
+        'name': 'For Mom', 'amount': 5000, 'day': 2, 'from': acc('Bank').id,
+        'category': 'elders.monthly', 'person': f.me!.id, 'first': '2026-11', 'every': 1,
+        'for': mom, 'via': 'cash', //
+      });
+      await again.sync.run();
+      await priya.sync.run();
+      expect(
+        [for (final c in plans.first.skip(22)) c],
+        ['For', 'They get it', 'For id', 'They get it by'],
+      );
+      expect(plans.last.skip(22), ['Mom', 'In cash', mom, 'cash']);
+      final got = priya.family.plans.last;
+      expect([priya.family.person(got.forWhom), got.via, got.to], ['Mom', Via.cash, '']);
+      await again.family.store.close();
+    });
 
     test('two phones give an older sheet its new columns at the same moment', () async {
       asBefore();
@@ -736,7 +776,7 @@ void main() {
     Future<void> open(WidgetTester t, String name) async {
       await p.show(t, size: const Size(390, 1400));
       await tap(t, 'Accounts and income');
-      await tap(t, find.textContaining(RegExp('^$name')).first);
+      await tap(t, find.textContaining(RegExp('^$name(\\s|\$)')).first);
     }
 
     testWidgets('a card: amounts covered, then shown, then paid', (t) async {
@@ -837,7 +877,7 @@ void main() {
 
       // Opening and saving it again changes nothing.
       final before = acc('Car').r.v;
-      await tap(t, find.textContaining(RegExp('^Car ')).first);
+      await tap(t, find.text('Car').first);
       await tap(t, 'Change this loan');
       await tap(t, 'Save');
       expect(acc('Car').r.v, before);
@@ -891,12 +931,13 @@ void main() {
     });
 
     testWidgets('money for the family, by auto debit, with another amount', (t) async {
-      await f.addAccount('Priya\'s bank', AccountType.bank, f.me!.id, 0);
+      final priya = await f.addMember('Priya', 'Adult', email: 'priya@example.com');
+      await f.addAccount('Priya\'s bank', AccountType.bank, priya.id, 0);
       on('2026-11-01');
       await p.show(t, size: const Size(390, 1400));
       await tap(t, 'Planned payments');
       await tap(t, 'Plan a payment');
-      await tap(t, 'Money for someone in the family');
+      await tap(t, 'Money for someone who is in this book');
       await t.enterText(field('Name, such as "For Priya"'), 'For Priya');
       await t.enterText(field('Amount each time'), '10000');
       await t.enterText(field('On day'), '1');
@@ -908,6 +949,8 @@ void main() {
       await tap(t, 'Save');
       expect(find.text('Choose whose account gets the money.'), findsOneWidget);
       await tap(t, 'To');
+      // Ravi pays it from his bank, so his own accounts are not in the list.
+      expect(find.text('Bank').evaluate().length, 1);
       await tap(t, find.text('Priya\'s bank').last);
       await tap(t, 'Save');
       expect(find.text('In progress'), findsOneWidget);

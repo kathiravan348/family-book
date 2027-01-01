@@ -45,6 +45,19 @@ void main() {
       );
     });
 
+    test('"for Meena" in the note is for her, if she is someone outside the book', () async {
+      final meena = await p.family.addOutsider('Meena', p.family.me!.id);
+      String who(String note) =>
+          read('FB | Expense | 640 | Money given | Cash | 2026-12-17 | $note').forWhom;
+      expect(who('for Meena'), meena);
+      expect(who('Given to meena, for the doctor'), meena);
+      expect(who('from Meena\'s shop'), everyone);
+      expect(who('Meena came home'), everyone);
+      expect(who('for Meenakshi'), everyone);
+      expect(who('for Meena and for Suresh'), everyone);
+      expect(who('for Priya'), everyone);
+    });
+
     test('small differences in writing do not matter', () {
       for (final line in [
         'fb|expense|₹640|groceries : vegetables|cash|2026-12-17|from the market',

@@ -95,6 +95,7 @@ class _WaitingPageState extends State<WaitingPage> {
       what: d.what,
       from: d.from,
       person: f.me!.id,
+      forWhom: d.forWhom,
       month: monthKey(d.date!),
       parts: [Part(d.category, d.amount)],
     );

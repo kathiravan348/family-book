@@ -234,6 +234,7 @@ class Paying {
     this.category = '',
     this.what = '',
     this.person = '',
+    this.forWhom = everyone,
     this.day,
   });
 
@@ -241,7 +242,7 @@ class Paying {
   /// alone tells what it pays, such as a card bill.
   final String of, month;
   final int amount;
-  final String from, to, category, what, person;
+  final String from, to, category, what, person, forWhom;
 
   /// The day the bank took it.
   final DateTime? day;
@@ -261,6 +262,7 @@ class Paying {
       from: from,
       to: to,
       person: who == null || who.removed ? f.me!.id : person,
+      forWhom: forWhom,
       month: isTransfer ? monthKey(date) : outsideBudget,
       parts: isTransfer ? const [] : [Part(category, amount)],
     );
@@ -309,8 +311,9 @@ class Due {
       from: p?.from ?? a!.autoFrom,
       to: a?.id ?? p!.to,
       category: p?.category ?? '',
-      what: p?.name ?? '',
+      what: p == null ? '' : '${p.name}${p.isCash ? ', in cash' : ''}',
       person: p?.person ?? a!.person,
+      forWhom: p == null || p.forWhom.isEmpty ? everyone : p.forWhom,
       day: taken ? day : null,
     );
   }
@@ -350,6 +353,13 @@ Due? paymentOf(Family f, LoanNow l, String month) {
   );
 }
 
+/// What a loan asks for in [month]: its payment, and in this month also the one
+/// of the month before if that is still open.
+List<Due> paymentsIn(Family f, Account loan, String month) {
+  final now = monthKey(f.now()), before = monthBefore(now), l = LoanNow(f, loan);
+  return [if (month == now && l.month == before) ?paymentOf(f, l, before), ?paymentOf(f, l, month)];
+}
+
 /// One plan in one month.
 Due dueOf(Family f, Planned p, String month) {
   final day = dayIn(month, p.day), made = f.paidFor(p.id, month);
@@ -384,11 +394,7 @@ List<Due> duesIn(Family f, String month) {
       if (d == null) continue;
       if (d.month == month || isNow && d.month.compareTo(now) < 0 && d.stand.isOpen) all.add(d);
     }
-    if (a.type == AccountType.loan && a.monthly > 0) {
-      final l = LoanNow(f, a);
-      if (isNow && l.month == before) all.add(paymentOf(f, l, before)!);
-      if (paymentOf(f, l, month) case final d?) all.add(d);
-    }
+    if (a.type == AccountType.loan) all.addAll(paymentsIn(f, a, month));
   }
   int rank(Due d) => d.stand.needsUs ? 0 : (d.stand.isOpen ? 1 : 2);
   String when(Due d) => d.day == null ? '${d.month}-32' : dayKey(d.day!);

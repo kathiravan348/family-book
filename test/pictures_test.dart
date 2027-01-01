@@ -228,7 +228,20 @@ void main() {
       await cam.shoot();
       await tap(t, 'Plan a payment');
       await cam.shoot();
-      await tap(t, 'Money for someone in the family');
+      await tap(t, 'Money for parents or relatives who are not in this book');
+      await cam.shoot();
+      await tap(t, 'To whom');
+      await cam.shoot();
+      await tap(t, 'Suresh');
+      await cam.shoot();
+      await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
+      await cam.shoot();
+      Navigator.of(t.element(find.byType(Scaffold).last)).pop();
+      await t.pumpAndSettle();
+      await cam.save('$kind-15-plan-for-outsider');
+      cam.shots.clear();
+      await tap(t, 'Plan a payment');
+      await tap(t, 'Money for someone who is in this book');
       await cam.shoot();
       await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -900));
       await cam.shoot();
@@ -284,6 +297,88 @@ void main() {
       await p.close(t);
     });
 
+    testWidgets('$kind: loans on the page with all accounts', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      final f = p.family, bank = f.accounts.firstWhere((a) => a.name == 'Ravi\'s bank').id;
+      final home = f.accounts.firstWhere((a) => a.name == 'Home loan');
+      await f.changeAccount(
+        home,
+        name: 'Home loan',
+        person: home.person,
+        balance: 1842500,
+        facts: {'monthly': 21500, 'payDay': 20, 'until': '2036-04'},
+      );
+      await f.addAccount(
+        'Car loan',
+        AccountType.loan,
+        home.person,
+        300000,
+        facts: {
+          'monthly': 9000, 'payDay': 10, 'until': '2029-10', 'first': '2026-12',
+          'autoFrom': bank, //
+        },
+      );
+      await duesIn(f, '2026-12').firstWhere((d) => d.name == 'Car loan').paying().save(f);
+      await p.show(t, size: size, text: text);
+      await tap(t, 'Accounts and income');
+      await cam.shoot();
+      await tap(t, 'Show');
+      await cam.shoot();
+      for (var i = 0; i < 2; i++) {
+        await t.drag(find.byType(ListView).last, const Offset(0, -420));
+        await cam.shoot();
+      }
+      await cam.save('$kind-18-loans-in-accounts');
+      await p.close(t);
+    });
+
+    testWidgets('$kind: someone outside the book', (t) async {
+      final p = TestPhone(), cam = Camera(t, size);
+      await p.samples();
+      final f = p.family, mom = await f.addOutsider('Mom', f.me!.id);
+      final bank = f.accounts.firstWhere((a) => a.name == 'Ravi\'s bank').id;
+      await f.savePlan({
+        'name': 'For Mom', 'amount': 5000, 'day': 20, 'from': bank, 'person': f.me!.id,
+        'first': '2026-12', 'every': 1, 'for': mom, 'via': 'bank',
+        'category': 'elders.monthly', //
+      });
+      await p.show(t, size: size, text: text);
+      await tap(t, find.byIcon(Icons.add));
+      await tap(t, 'Transfer');
+      await tap(t, 'Give to someone, it does not come back');
+      await keys(t, '1500');
+      await reach(t, 'To whom');
+      await tap(t, 'Mom');
+      await cam.shoot();
+      await reach(t, 'They get it');
+      await cam.shoot();
+      await tap(t, 'In cash');
+      await tap(t, 'Save');
+      await tap(t, 'Done');
+      await reach(t, 'Planned payments');
+      await reach(t, 'For Mom');
+      await cam.shoot();
+      await tap(t, 'See all for Mom');
+      await cam.shoot();
+      await cam.save('$kind-16-outsider');
+      cam.shots.clear();
+      await reach(t, 'Lend, it comes back');
+      await keys(t, '2000');
+      await tap(t, 'Save');
+      await tap(t, 'Done');
+      await t.drag(find.byType(ListView).last, const Offset(0, 900));
+      await t.pumpAndSettle();
+      await tap(t, 'Show');
+      await cam.shoot();
+      await t.drag(find.byType(ListView).last, const Offset(0, -900));
+      await cam.shoot();
+      await reach(t, 'Change this person');
+      await cam.shoot();
+      await cam.save('$kind-17-outsider-shown');
+      await p.close(t);
+    });
+
     testWidgets('$kind: transfers', (t) async {
       final p = TestPhone(), cam = Camera(t, size);
       await p.samples();
@@ -301,7 +396,7 @@ void main() {
       await tap(t, 'Suresh');
       await cam.shoot();
       await reach(t, 'Kind');
-      await tap(t, 'Give to someone for good');
+      await tap(t, 'Give to someone, it does not come back');
       await cam.shoot();
       await cam.save('$kind-8-transfers');
       cam.shots.clear();

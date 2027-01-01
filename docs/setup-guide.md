@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.6.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.7.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -92,12 +92,25 @@ You can skip "Verify branding". It is only for showing the app's name and logo o
 
 **Categories:** on the **Family** page tap **Categories** to add, rename or remove a category or sub-category, for expenses and for income. Only an adult can do this, and it changes for the whole family. When you add an expense, tap the category first and then the sub-category.
 
-**Money to someone, and cash:** tap **+**, then **Transfer**, and choose what it is. Withdrawing cash and lending do not use the budget, because it is still your money. Money given for good counts as spending. If someone will not pay back, open **Accounts and income**, tap their name and choose **They will not pay it back**.
+**Cash:** tap **+**, then **Transfer**, then **Withdraw cash**. It does not use the budget, because it is still your money.
 
-**Planned payments:** on **Home** tap **Planned payments**, then **Plan a payment**. An adult can plan three kinds:
+**Money to parents, relatives and friends who are not in the book:** they need no login and no account in the app. You add only their name, once. There are three ways:
+
+| What you do | Where | Budget |
+| --- | --- | --- |
+| The same amount every month | **Home** > **Planned payments** > **Plan a payment** > **Money for parents or relatives who are not in this book** | Not in the budget |
+| Extra money, it does not come back | **+** > **Transfer** > **Give to someone, it does not come back** | Counts as spending. To keep it out, tap **Counts in** and choose **Not in the budget** |
+| Extra money, it comes back | **+** > **Transfer** > **Lend to someone, it comes back** | Not in the budget, it is still your money |
+
+Under **They get it** you choose how: in their bank or by UPI, in cash, or you pay a bill or shop for them. For a normal expense such as medicine, choose the person under **Paid for**.
+
+Each person has their own page: **Accounts and income** > tap their name. It shows what you gave them in the last 12 months and this month, what they still owe, and every entry. There you can also give, lend, write down that **They paid back**, or that **They will not pay it back**.
+
+**Planned payments:** on **Home** tap **Planned payments**, then **Plan a payment**. An adult can plan four kinds:
 
 - **Rent, a subscription or a bill.** Type the amount and the day of the month. Choose if you pay it yourselves or by auto debit, how often it repeats, and the first and last month.
-- **Money for someone in the family.** It goes to their account each time. It uses the budget only when they spend it.
+- **Money for parents or relatives who are not in this book.** Choose the person, the amount and the day. It leaves your account for good. If they pay it back, choose that under **Comes back**.
+- **Money for someone who is in this book.** It goes to their own account in the app each time. It uses the budget only when they spend it. You see this kind only if there is more than one person in the book.
 - **A loan or EMI.**
 
 Planned payments are not in the budget. Home shows only how many are open, never an amount. Each payment shows how it stands:
@@ -119,7 +132,9 @@ If you already add rent or a bill as a normal expense, stop doing that once you 
 - For a card, type the limit, the day the bill comes and the last day to pay. The app adds up each bill from your entries. If the bank's bill says another amount, type that. The app then tells you how much is missing in your entries.
 - For a loan, type the monthly payment, its day and the months left. A payment lowers the balance by the whole amount, but the bank also adds interest. So correct the balance when the bank tells you a new one.
 
-**After the update to 1.0.6:** the app adds a tab "Planned payments" and some columns to the "Kept aside" sheet by itself. Update every phone in the family. A phone with an older version keeps working, but it does not show planned payments, and there a paid rent looks like a normal entry.
+**All accounts:** for each loan this page shows only the payment of this month, and whether it is paid. Only what is still to pay is taken off the amount at the top, not the whole loan. A payment of last month that is still open counts too. Tap the loan to see its whole balance. A loan without a monthly payment takes nothing off, so type its monthly payment.
+
+**After an update:** the app adds the new tabs and columns to the "Kept aside" sheet by itself. In 1.0.6 that is the tab "Planned payments", and in 1.0.7 a few columns in it. Update every phone in the family. A phone with an older version keeps working, but it does not show who gets the money, and before 1.0.6 it shows no planned payments at all.
 
 Please don't rename the columns in the sheets or delete rows. Changing an amount by hand is fine; the app follows it.
 
@@ -148,6 +163,7 @@ You tell Gemini what you spent, it writes a line in your Google Tasks, and the a
 - Tick it off only after you save it in the app. The app does not show ticked tasks.
 - If Gemini writes a category or an account that the app does not know, the app asks you to choose. It does not guess.
 - Gemini adds only expenses. Income, cash withdrawals and lending you type in the app.
+- If the note says "for" and the name of someone outside the book, such as "for Mom", the entry also shows on their page.
 - After you log out and in again, turn it on again.
 
 ## If something goes wrong

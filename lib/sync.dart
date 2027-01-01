@@ -257,6 +257,7 @@ class Syncer extends ChangeNotifier {
   String shownName(Rec r, String key) => switch (key) {
     'personName' => family.person(r.text('person')),
     'forName' => r.tab == Tab.budgets ? 'Everything' : family.person(r.text('for')),
+    'viaName' => Planned(r).forWhom.isEmpty ? '' : Planned(r).via.title,
     'typedName' => family.person(r.text('typed')),
     'fromName' => family.account(r.text('from')),
     'toName' => family.account(r.text('to')),

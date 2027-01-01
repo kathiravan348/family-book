@@ -21,6 +21,8 @@ String aboutEntry(Family f, Entry e) => [
   if (e.isIncome) _whoAndWhere(f, e.person, f.account(e.to), ', into '),
   if (e.isTransfer) '${f.account(e.from)} to ${f.account(e.to)}',
   if (!e.isTransfer && e.parts.length > 1) 'Split in ${e.parts.length}',
+  if (e.isExpense && f.isOutsider(e.forWhom) && !f.titleOf(e).contains(f.person(e.forWhom)))
+    'For ${f.person(e.forWhom)}',
   if (e.isExpense && e.month == outsideBudget) 'Not in the budget',
   if (e.typed != e.person) 'Added by ${f.person(e.typed)}',
   if (f.connected && !e.r.sent) 'Not sent yet',

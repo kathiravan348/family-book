@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart' hide Tab;
 import '../dues.dart';
 import '../money.dart';
 import '../records.dart';
-import 'add_entry.dart';
 import 'dues.dart';
 import 'look.dart';
+import 'people.dart';
+import 'planned.dart';
 import 'scope.dart';
 
 IconData picForAccount(AccountType t) => switch (t) {
@@ -41,7 +42,18 @@ class _AccountsPageState extends State<AccountsPage> {
     final accounts = f.accounts.where((a) => all || a.person == widget.who).toList();
     final income = f.incomeFor(month).where((e) => all || e.person == widget.who).toList();
     String amt(int n) => show ? rupees(n) : covered;
-    int sum(Iterable<Account> list) => list.fold(0, (s, a) => s + balances[a.id]!);
+
+    // A loan runs for years. Here it counts only with what is still to pay of
+    // it this month; all that is left of it is on its own page.
+    final payments = {
+      for (final a in accounts)
+        if (a.type == AccountType.loan) a.id: paymentsIn(f, a, month),
+    };
+    int worth(Account a) => switch (payments[a.id]) {
+      final list? => -list.fold(0, (s, d) => s + d.left),
+      null => balances[a.id]!,
+    };
+    int sum(Iterable<Account> list) => list.fold(0, (s, a) => s + worth(a));
 
     Widget line(String a, String b, int n, {Color? color, VoidCallback? onTap}) => InkWell(
       onTap: onTap,
@@ -80,6 +92,7 @@ class _AccountsPageState extends State<AccountsPage> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: C.maroon),
             ),
           ),
+          const SizedBox(width: 10),
           Text(
             amt(n),
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: C.maroon),
@@ -88,6 +101,49 @@ class _AccountsPageState extends State<AccountsPage> {
       ),
     );
 
+    Widget loan(Account a) {
+      final list = payments[a.id]!, open = list.where((d) => d.stand.isOpen).toList();
+      final due = open.firstOrNull ?? list.lastOrNull;
+      final about = [
+        if (open.length > 1)
+          'Not paid for ${open.map((d) => monthName(d.month, now)).join(' and ')}'
+        else if (due != null)
+          whenDue(due, now),
+        aboutLoan(LoanNow(f, a)),
+      ].where((s) => s.isNotEmpty);
+      return InkWell(
+        onTap: () =>
+            Navigator.push(context, MaterialPageRoute(builder: (_) => DuesPage(a.id, show: show))),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: C.line)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(a.name, style: mid.copyWith(fontSize: 18)),
+                    Text(about.join('. '), style: small),
+                    if (due != null) ...[const SizedBox(height: 4), StandSign(due.stand)],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (due != null)
+                Text(
+                  amt(open.isEmpty ? due.paid : worth(a)),
+                  style: money.copyWith(color: open.isEmpty ? C.ink : C.red),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final loans = accounts.where((a) => a.type == AccountType.loan).toList();
     List<Widget> group(String name, Set<AccountType> types) {
       final list = accounts.where((a) => types.contains(a.type)).toList();
       return [
@@ -97,15 +153,19 @@ class _AccountsPageState extends State<AccountsPage> {
             a.name,
             switch (a.type) {
               AccountType.card => aboutCard(CardNow(f, a), now),
-              AccountType.loan => aboutLoan(LoanNow(f, a)),
-              AccountType.lent => 'owes us',
+              AccountType.lent when balances[a.id]! > 0 => 'owes us',
               _ => '',
             },
             balances[a.id]!,
-            onTap: a.type == AccountType.card || a.type == AccountType.loan
+            onTap: a.type == AccountType.card
                 ? () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => DuesPage(a.id, show: show)),
+                  )
+                : a.type == AccountType.lent
+                ? () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => OutsiderPage(a.id, show: show)),
                   )
                 : f.canSetBudget
                 ? () => editAccount(context, old: a)
@@ -119,10 +179,19 @@ class _AccountsPageState extends State<AccountsPage> {
       body: Column(
         children: [
           CoveredTop(
-            label: 'What we own, minus what we owe',
+            label: 'What we have, minus what is due now',
             amount: amt(sum(accounts)),
             shown: show,
             onTap: () => setState(() => show = !show),
+            below: [
+              if (loans.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Loans: only what is still to pay for ${monthName(month, now)}',
+                  style: const TextStyle(fontSize: 15, color: C.onMaroon),
+                ),
+              ],
+            ],
           ),
           Expanded(
             child: ListView(
@@ -137,7 +206,10 @@ class _AccountsPageState extends State<AccountsPage> {
                 for (final e in income)
                   line(f.person(e.person), f.titleOf(e).toLowerCase(), e.amount, color: C.blue),
                 ...group('Savings and property', {AccountType.savings}),
-                ...group('Lent and owed', {AccountType.lent, AccountType.loan}),
+                if (loans.isNotEmpty)
+                  title('Loans, still to pay for ${monthName(month, now)}', sum(loans)),
+                for (final a in loans) loan(a),
+                ...group('People we give or lend to', {AccountType.lent}),
                 if (accounts.isEmpty && income.isEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 28),
@@ -297,7 +369,7 @@ class _AccountSheetState extends State<_AccountSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final f = context.family, old = widget.old;
+    final f = context.family, old = widget.old, isPerson = type == AccountType.lent;
     whose ??= old?.person ?? f.me!.id;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
@@ -308,7 +380,11 @@ class _AccountSheetState extends State<_AccountSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                old == null ? 'Add an account' : 'Correct this account',
+                old == null
+                    ? 'Add an account'
+                    : isPerson
+                    ? 'Change this person'
+                    : 'Correct this account',
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
@@ -340,8 +416,8 @@ class _AccountSheetState extends State<_AccountSheet> {
                 maxLength: 30,
                 textCapitalization: TextCapitalization.sentences,
                 style: const TextStyle(fontSize: 18),
-                decoration: const InputDecoration(
-                  labelText: 'Name, such as "Ravi\'s bank"',
+                decoration: InputDecoration(
+                  labelText: isPerson ? 'Their name' : 'Name, such as "Ravi\'s bank"',
                   counterText: '',
                 ),
               ),
@@ -433,37 +509,21 @@ class _AccountSheetState extends State<_AccountSheet> {
                 },
                 child: const Text('Save'),
               ),
-              if (old != null && old.type == AccountType.lent) ...[
-                const SizedBox(height: 8),
-                for (final (text, way) in const [
-                  ('They paid back', Way.back),
-                  ('They will not pay it back', Way.lost),
-                ])
-                  TextButton(
-                    onPressed: () {
-                      final nav = Navigator.of(context)..pop();
-                      nav.push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => AddEntryPage(way: way, borrower: old.id),
-                        ),
-                      );
-                    },
-                    child: Text(text),
-                  ),
-              ],
               if (old != null)
                 TextButton(
                   onPressed: () async {
                     final nav = Navigator.of(context);
                     if (f.accountIsUsed(old.id)) {
                       return setState(
-                        () => wrong = 'Entries or planned payments still use this account, so it can\'t be removed.',
+                        () => wrong = isPerson
+                            ? 'Entries or planned payments still have this person, so they can\'t be removed.'
+                            : 'Entries or planned payments still use this account, so it can\'t be removed.',
                       );
                     }
                     await f.removeAccount(old);
                     nav.pop();
                   },
-                  child: const Text('Remove this account'),
+                  child: Text(isPerson ? 'Remove this person' : 'Remove this account'),
                 ),
             ],
           ),

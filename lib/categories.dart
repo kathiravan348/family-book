@@ -119,7 +119,12 @@ const spendingCategories = <String, (String, Map<String, String>)>{
   ),
   'elders': (
     'Parents and elders',
-    {'monthly': 'Monthly support', 'care': 'Care at home', 'visits': 'Visits'},
+    {
+      'monthly': 'Monthly support',
+      'extra': 'Extra money',
+      'care': 'Care at home',
+      'visits': 'Visits',
+    },
   ),
   'personal': (
     'Personal care',

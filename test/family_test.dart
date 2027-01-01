@@ -102,8 +102,8 @@ void main() {
   });
 
   test('a new borrower also counts a loan dated before today, and is there once', () async {
-    final id = await f.addBorrower(' Meena ', f.me!.id);
-    expect(await f.addBorrower('meena', f.me!.id), id);
+    final id = await f.addOutsider(' Meena ', f.me!.id);
+    expect(await f.addOutsider('meena', f.me!.id), id);
     await f.addEntry(
       kind: 'Transfer',
       amount: 700,

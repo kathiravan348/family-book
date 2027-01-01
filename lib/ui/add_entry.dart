@@ -10,14 +10,15 @@ import '../records.dart';
 import 'accounts.dart';
 import 'categories.dart';
 import 'look.dart';
+import 'people.dart';
 import 'scope.dart';
 
 /// The ways money leaves or comes that are not simply bought or earned.
 enum Way {
   cash('Withdraw cash', Icons.atm),
+  give('Give to someone, it does not come back', Icons.volunteer_activism_outlined),
   lend('Lend to someone, it comes back', Icons.handshake_outlined),
   back('Someone paid us back', Icons.undo),
-  give('Give to someone for good', Icons.volunteer_activism_outlined),
   move('Between our own accounts', Icons.swap_horiz),
 
   /// Lent before, and now it is clear that it does not come back.
@@ -39,15 +40,15 @@ class AddEntryPage extends StatefulWidget {
     this.old,
     this.draft,
     this.way = Way.move,
-    this.borrower = '',
+    this.outsider = '',
     this.paying,
   });
   final Entry? old;
   final Draft? draft;
 
-  /// Starts with this kind of transfer, for the account [borrower].
+  /// Starts with this kind of transfer, for someone outside the book.
   final Way way;
-  final String borrower;
+  final String outsider;
 
   /// Starts with this payment filled in.
   final Paying? paying;
@@ -61,6 +62,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
   List<Part> parts = const [];
   Way way = Way.move;
   String from = '', to = '', person = '', forWhom = everyone, what = '';
+
+  /// How they get money that is given for good. Null follows the account.
+  Via? _via;
+  Via get via => _via ?? (_typeOf(from) == AccountType.cash ? Via.cash : Via.bank);
 
   /// Null means the month of the date, which is nearly always right.
   String? month;
@@ -85,6 +90,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   Family get f => context.family;
   String get inMonth => month ?? monthKey(date);
+  AccountType? _typeOf(String account) => switch (f.find(Tab.accounts, account)) {
+    final r? => Account(r).type,
+    null => null,
+  };
 
   @override
   void didChangeDependencies() {
@@ -100,24 +109,36 @@ class _AddEntryPageState extends State<AddEntryPage> {
         amount = d.amount;
         parts = d.category.isEmpty ? const [] : [Part(d.category, amount)];
         what = d.what;
+        forWhom = d.forWhom;
         date = d.date ?? date;
         // What Gemini wrote but the app did not know is not filled in.
         if (kind == 'Expense') from = d.from;
       }
-      if (widget.borrower.isNotEmpty) {
+      if (widget.outsider case final who when who.isNotEmpty) {
         kind = 'Transfer';
         _setWay(widget.way);
-        from = widget.borrower;
-        final owed = f.balances()[from] ?? 0;
-        if (widget.way == Way.lost && owed > 0) {
-          amount = owed;
-          parts = [for (final p in parts) Part(p.category, owed)];
+        switch (way) {
+          case Way.give:
+            _giveTo(who);
+          case Way.lend:
+            to = who;
+          case Way.lost:
+            from = forWhom = who;
+            final owed = f.balances()[who] ?? 0;
+            if (owed > 0) {
+              amount = owed;
+              parts = [for (final p in parts) Part(p.category, owed)];
+            }
+          default:
+            from = who;
         }
       }
       if (widget.paying case final p?) {
         kind = p.isTransfer ? 'Transfer' : 'Expense';
+        if (f.isOutsider(p.to)) way = Way.lend;
         _defaults();
         amount = p.amount;
+        forWhom = p.forWhom;
         what = p.what;
         if (p.from.isNotEmpty) from = p.from;
         to = p.to;
@@ -148,9 +169,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
     month = null;
     parts = const [];
     forWhom = everyone;
+    _via = null;
     person = f.me!.id;
     saved = null;
-    if (way.isSpent || widget.borrower.isNotEmpty || widget.paying != null) {
+    if (way.isSpent || widget.outsider.isNotEmpty || widget.paying != null) {
       kind = 'Expense';
       way = Way.move;
     }
@@ -220,16 +242,24 @@ class _AddEntryPageState extends State<AddEntryPage> {
     way = w;
     if (w.isSpent) {
       kind = 'Expense';
-      final c = [
-        if (w == Way.lost) 'people.notback',
-        'people',
-      ].where((id) => f.find(Tab.lists, id)?.removed == false).firstOrNull;
-      parts = c == null ? const [] : [Part(c, amount)];
+      if (!f.isOutsider(forWhom)) forWhom = everyone;
+      final lost = w == Way.lost && f.find(Tab.lists, 'people.notback')?.removed == false;
+      final c = lost ? 'people.notback' : f.giftCategory(forWhom);
+      parts = c.isEmpty ? const [] : [Part(c, amount)];
       // It did not use the budget when it was lent. It should not take a big
       // bite out of this month either, unless the person wants that.
       month = w == Way.lost ? outsideBudget : null;
     }
     _defaults();
+  }
+
+  /// Puts in who gets the money, and the category that fits them, unless the
+  /// person has chosen one already.
+  void _giveTo(String who) {
+    final usual = f.giftCategory(forWhom), c = f.giftCategory(who);
+    forWhom = who;
+    final own = parts.length > 1 || parts.length == 1 && parts.single.category != usual;
+    if (!own && c.isNotEmpty) parts = [Part(c, amount)];
   }
 
   void _type(String k) => setState(() {
@@ -249,6 +279,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
   /// What stops this entry from being saved, in the order of the screen.
   String? get _missing {
     if (amount == 0) return 'Type the amount first.';
+    if (way == Way.give && forWhom == everyone) return 'Choose who gets the money.';
     if (kind != 'Transfer') {
       if (parts.isEmpty) return 'Choose a category.';
       if (parts.fold(0, (s, p) => s + p.amount) != amount) {
@@ -292,8 +323,9 @@ class _AddEntryPageState extends State<AddEntryPage> {
     if (missing != null) return setState(() => wrong = missing);
     if (saving) return;
     saving = true;
-    if (way == Way.give && what.isNotEmpty && !what.toLowerCase().startsWith('given')) {
-      what = 'Given to $what';
+    if (way == Way.give) {
+      final given = via.about(f.person(forWhom));
+      what = what.trim().isEmpty ? given : '$given, ${what.trim()}';
     }
     final old = widget.old, nav = Navigator.of(context);
     if (old != null) {
@@ -397,36 +429,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
     if (made.isNotEmpty) setState(() => put(made.first.id));
   }
 
-  /// Someone outside the family who owes us money, or will.
-  Future<void> _borrower(String title, String now, void Function(String) put) async {
-    final list = f.accounts.where((a) => a.type == AccountType.lent).toList();
-    final got = await choose<String>(
-      context,
-      title,
-      [for (final a in list) (a.id, a.name, picForAccount(a.type))],
-      now: now,
-      below: [
-        if (list.isEmpty && !f.canSetBudget)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('Nobody is here yet. Ask an adult to add this person.', style: mid),
-          ),
-        if (f.canSetBudget)
-          Builder(
-            builder: (c) => TextButton.icon(
-              onPressed: () => Navigator.pop(c, '+new'),
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Add a person'),
-            ),
-          ),
-      ],
-    );
-    if (got == null || !mounted) return;
-    if (got != '+new') return setState(() => put(got));
-    final name = await _ask('Their name', '', max: 30);
-    if (name == null || name.isEmpty || !mounted) return;
-    final id = await f.addBorrower(name, person);
-    if (mounted) setState(() => put(id));
+  /// Someone outside the book.
+  Future<void> _outsider(String title, String now, void Function(String) put) async {
+    final got = await pickOutsider(context, title, now: now, whose: person);
+    if (got != null && mounted) setState(() => put(got));
   }
 
   Future<void> _person(
@@ -437,6 +443,14 @@ class _AddEntryPageState extends State<AddEntryPage> {
   ) async {
     final got = await choose<String>(context, title, who, now: now);
     if (got != null && mounted) setState(() => put(got));
+  }
+
+  /// The note of money given for good names who got it, so it changes too.
+  void _paidFor(String who) {
+    if (f.isOutsider(forWhom) && f.isOutsider(who)) {
+      what = what.replaceFirst(f.person(forWhom), f.person(who));
+    }
+    forWhom = who;
   }
 
   Future<void> _date() async {
@@ -465,38 +479,8 @@ class _AddEntryPageState extends State<AddEntryPage> {
   }
 
   Future<void> _note() async {
-    final got = await _ask(way == Way.give ? 'Their name' : 'Shop or note', what);
+    final got = await askWords(context, 'Shop or note', start: what);
     if (got != null) setState(() => what = got);
-  }
-
-  Future<String?> _ask(String label, String start, {int max = 60}) async {
-    final box = TextEditingController(text: start);
-    final got = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(c).bottom + 20),
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: box,
-                autofocus: true,
-                maxLength: max,
-                textCapitalization: TextCapitalization.sentences,
-                onSubmitted: (s) => Navigator.pop(c, s),
-                style: const TextStyle(fontSize: 18),
-                decoration: InputDecoration(labelText: label),
-              ),
-              const SizedBox(height: 10),
-              FilledButton(onPressed: () => Navigator.pop(c, box.text), child: const Text('Done')),
-            ],
-          ),
-        ),
-      ),
-    );
-    return got?.trim();
   }
 
   @override
@@ -507,8 +491,22 @@ class _AddEntryPageState extends State<AddEntryPage> {
     final names = [for (final m in f.canAddFor) (m.id, m.name, null as IconData?)];
 
     final fields = [
-      if (way == Way.give)
-        FieldRow('To whom', what.isEmpty ? 'Their name' : what, onTap: _note, faded: what.isEmpty),
+      if (way == Way.give) ...[
+        FieldRow(
+          'To whom',
+          forWhom == everyone ? 'Choose one' : f.person(forWhom),
+          onTap: () => _outsider('Who gets the money?', forWhom, _giveTo),
+          faded: forWhom == everyone,
+        ),
+        FieldRow(
+          'They get it',
+          via.title,
+          onTap: () async {
+            final got = await pickVia(context, via);
+            if (got != null && mounted) setState(() => _via = got);
+          },
+        ),
+      ],
       if (kind != 'Transfer')
         FieldRow('Category', _splitSays, onTap: _category, faded: parts.isEmpty),
       if (kind == 'Expense') ...[
@@ -528,7 +526,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
               _defaults();
             }),
           ),
-        if (f.members.length > 1)
+        if (!way.isSpent && (f.members.length > 1 || f.outsiders.isNotEmpty))
           FieldRow(
             'Paid for',
             f.person(forWhom),
@@ -537,9 +535,10 @@ class _AddEntryPageState extends State<AddEntryPage> {
               [
                 (everyone, 'Everyone', Icons.people_outline),
                 for (final m in f.members) (m.id, m.name, null),
+                for (final a in f.outsiders) (a.id, a.name, picForAccount(a.type)),
               ],
               forWhom,
-              (s) => forWhom = s,
+              _paidFor,
             ),
           ),
       ] else if (kind == 'Income') ...[
@@ -562,7 +561,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
           way == Way.back ? 'Who' : 'From',
           acc(from),
           onTap: way == Way.back
-              ? () => _borrower('Who paid back?', from, (s) => from = s)
+              ? () => _outsider('Who paid back?', from, (s) => from = s)
               : () => _account('From which account?', from, switch (way) {
                   Way.cash => _canGiveCash,
                   Way.lend => _pays,
@@ -578,7 +577,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
           },
           acc(to),
           onTap: way == Way.lend
-              ? () => _borrower('Who gets the money?', to, (s) => to = s)
+              ? () => _outsider('Who gets the money?', to, (s) => to = s)
               : () => _account('To which account?', to, switch (way) {
                   Way.cash => (a) => a.type == AccountType.cash,
                   Way.back => _holds,
@@ -588,8 +587,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
         ),
       ],
       FieldRow('Date', nearDay(date, now), onTap: _date),
-      if (way != Way.give)
-        FieldRow('Note', what.isEmpty ? 'Add a note' : what, onTap: _note, faded: what.isEmpty),
+      FieldRow('Note', what.isEmpty ? 'Add a note' : what, onTap: _note, faded: what.isEmpty),
     ];
 
     return Scaffold(

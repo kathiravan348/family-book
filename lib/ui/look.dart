@@ -497,6 +497,43 @@ Future<T?> choose<T>(
   );
 }
 
+/// Asks for a name or a note. Returns null if the person closes it.
+Future<String?> askWords(
+  BuildContext context,
+  String label, {
+  String start = '',
+  int max = 60,
+}) async {
+  putKeyboardAway();
+  final box = TextEditingController(text: start);
+  final got = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    builder: (c) => Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(c).bottom + 20),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: box,
+              autofocus: true,
+              maxLength: max,
+              textCapitalization: TextCapitalization.sentences,
+              onSubmitted: (s) => Navigator.pop(c, s),
+              style: const TextStyle(fontSize: 18),
+              decoration: InputDecoration(labelText: label),
+            ),
+            const SizedBox(height: 10),
+            FilledButton(onPressed: () => Navigator.pop(c, box.text), child: const Text('Done')),
+          ],
+        ),
+      ),
+    ),
+  );
+  return got?.trim();
+}
+
 const _pics = <String, IconData>{
   'groceries': Icons.shopping_basket_outlined, 'eating': Icons.restaurant, //
   'travel': Icons.local_gas_station_outlined, 'school': Icons.school_outlined,

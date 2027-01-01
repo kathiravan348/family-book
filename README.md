@@ -6,12 +6,12 @@ Google Sheets, in one folder in the admin's own Drive. There is no server.
 
 ## Get the app
 
-Newest version: **1.0.6**. Open the file here and tap the download button.
+Newest version: **1.0.7**. Open the file here and tap the download button.
 
 | File | For |
 | --- | --- |
-| [family-book-1.0.6.apk](apk/family-book-1.0.6.apk) | Nearly all phones from recent years |
-| [family-book-1.0.6-old-phones.apk](apk/family-book-1.0.6-old-phones.apk) | Only if the phone says the first one can't be installed |
+| [family-book-1.0.7.apk](apk/family-book-1.0.7.apk) | Nearly all phones from recent years |
+| [family-book-1.0.7-old-phones.apk](apk/family-book-1.0.7-old-phones.apk) | Only if the phone says the first one can't be installed |
 
 Android 8 or newer. It installs over every version from 1.0.1 on and keeps your
 data. Update every phone in the family, so that all of them show the same.
@@ -19,6 +19,11 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 
 ## What changed
 
+- **1.0.7** Money for people who are family but not in the book, such as parents
+  and relatives. Plan it for every month, give extra money for good, or lend it.
+  Each person has a page with all they got and what they still owe. The page
+  "All accounts" shows of each loan only this month's payment and whether it is
+  paid, and takes only what is still to pay off the amount at the top.
 - **1.0.6** Planned payments: rent, subscriptions, bills, EMIs and money for
   someone in the family, each with an amount and a date. The app shows which are
   planned, in progress, late or paid. They are not in the budget. A credit card
@@ -60,7 +65,7 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 
 ## Make a new version
 
-1. Raise the number in `pubspec.yaml`, both parts: `1.0.7+8`.
+1. Raise the number in `pubspec.yaml`, both parts: `1.0.8+9`.
 2. `flutter test` (set `PICTURES` to a folder to also save pictures of the screens).
 3. Build, and put each result in `apk/` under its version name:
    - `flutter build apk --release --target-platform android-arm64`

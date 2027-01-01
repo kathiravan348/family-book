@@ -97,8 +97,9 @@ const _aboutKind = 'Family book app';
 
 /// How the sheets are laid out, written on their About tab. It goes up when
 /// that sheet gets new tabs or columns: 2 since 1.0.6, for cards, loans and
-/// planned payments.
-const _layouts = {Book.budget: '1', Book.kept: '2'};
+/// planned payments, and 3 since 1.0.7, for planned money to someone outside
+/// the book.
+const _layouts = {Book.budget: '1', Book.kept: '3'};
 const folderTitle = 'Family book';
 const _sheetType = 'application/vnd.google-apps.spreadsheet';
 const _folderType = 'application/vnd.google-apps.folder';

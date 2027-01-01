@@ -593,13 +593,16 @@ void main() {
     final f = p.family;
     await tap(t, find.byIcon(Icons.add));
     await tap(t, 'Transfer');
-    await tap(t, 'Give to someone for good');
+    await tap(t, 'Give to someone, it does not come back');
     await keys(t, '1000');
     expect(
       find.text('Given for good counts as spending. ₹7,260 left in the budget after this'),
       findsOneWidget,
     );
+    await tap(t, 'Save');
+    expect(find.text('Choose who gets the money.'), findsOneWidget);
     await tap(t, 'To whom');
+    await tap(t, 'Add a person');
     await t.enterText(field('Their name'), 'Meena');
     await tap(t, find.widgetWithText(FilledButton, 'Done').last);
     await tap(t, 'Save');

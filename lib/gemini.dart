@@ -37,7 +37,7 @@ class Spoken {
 class Draft {
   Draft(this.id);
   final String id;
-  String kind = 'Expense', category = '', from = '', what = '';
+  String kind = 'Expense', category = '', from = '', what = '', forWhom = everyone;
   int amount = 0;
   DateTime? date;
 
@@ -88,7 +88,19 @@ Draft understand(Family f, Spoken s) {
   _category(f, d, at(2));
   if (kind == 'Income') return d..missing.add('Gemini can add only expenses.');
   _account(f, d, at(3));
+  _forWhom(f, d);
   return d;
+}
+
+/// "for Meena" or "given to Meena" in the note, if she is someone outside the
+/// book. Her name alone may mean something else, such as her shop.
+void _forWhom(Family f, Draft d) {
+  final note = ' ${_plain(d.what).replaceAll(RegExp(r'[,.;]'), ' ')} ';
+  final named = [
+    for (final a in f.outsiders)
+      if (['for', 'to'].any((w) => note.contains(' $w ${_plain(a.name)} '))) a.id,
+  ];
+  if (named.length == 1) d.forWhom = named.single;
 }
 
 void _category(Family f, Draft d, String said) {

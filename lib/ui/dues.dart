@@ -22,11 +22,10 @@ String aboutCard(CardNow c, DateTime now) => switch (c.stand) {
 };
 
 String aboutLoan(LoanNow l) => switch (l.months) {
-  null => 'left to pay',
-  _ when l.stand == Stand.late => 'payment is late',
-  _ when l.stand == Stand.taking => 'was it debited?',
-  0 => 'no payments left',
-  final n => l.exact ? _months(n) : 'about ${_months(n)}',
+  _ when l.loan.monthly == 0 => 'The monthly payment is not typed yet',
+  null => '',
+  0 => 'No payments left',
+  final n => l.exact ? _months(n) : 'About ${_months(n)}',
 };
 
 String _months(int n) => n == 1 ? '1 month left' : '$n months left';
@@ -99,7 +98,7 @@ class _DuesPageState extends State<DuesPage> {
             PartsBar([(c.used, C.pink), (over ? 0 : c.free, C.gold)]),
             const SizedBox(height: 8),
           ],
-          _TwoWords(
+          TwoWords(
             'Limit ${amt(a.limit)}',
             over ? 'Over the limit by ${amt(-c.free)}' : 'Free ${amt(c.free)}',
           ),
@@ -124,7 +123,7 @@ class _DuesPageState extends State<DuesPage> {
     return (
       top,
       [
-        _Title('Bill of $made', c.stand),
+        PartTitle('Bill of $made', c.stand),
         if (c.stand == Stand.unknown)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -134,9 +133,9 @@ class _DuesPageState extends State<DuesPage> {
             ),
           )
         else ...[
-          _Line(c.typed ? 'Bill, as the bank says' : 'Bill generated', amt(c.billed!)),
-          _Line('Paid', amt(c.paid)),
-          _Line(
+          AmountLine(c.typed ? 'Bill, as the bank says' : 'Bill generated', amt(c.billed!)),
+          AmountLine('Paid', amt(c.paid)),
+          AmountLine(
             'Left to pay',
             amt(c.left),
             strong: true,
@@ -161,11 +160,11 @@ class _DuesPageState extends State<DuesPage> {
               textAlign: TextAlign.center,
             ),
           ),
-        _Title('Next bill, in progress', null),
+        PartTitle('Next bill, in progress', null),
         if (c.stand == Stand.unknown)
           Text('The next bill comes on $next.', style: const TextStyle(fontSize: 16))
         else
-          _Line('Not on a bill yet', amt(c.fresh), note: 'The next bill comes on $next'),
+          AmountLine('Not on a bill yet', amt(c.fresh), note: 'The next bill comes on $next'),
       ],
     );
   }
@@ -180,7 +179,7 @@ class _DuesPageState extends State<DuesPage> {
       below: [
         if (n != null) ...[
           const SizedBox(height: 6),
-          _TwoWords(
+          TwoWords(
             n == 0 ? 'No payments left' : '${l.exact ? '' : 'About '}${_months(n)}',
             n == 0 ? '' : 'Until ${monthAndYear(l.last)}',
           ),
@@ -208,26 +207,26 @@ class _DuesPageState extends State<DuesPage> {
       top,
       [
         if (l.done) ...[
-          _Title('${monthName(this_, now)} payment', Stand.paid),
-          _Line('Paid', amt(l.paidNow)),
+          PartTitle('${monthName(this_, now)} payment', Stand.paid),
+          AmountLine('Paid', amt(l.paidNow)),
         ],
         if (due != null && l.month.compareTo(this_) <= 0) ...[
-          _Title('$name payment', l.stand),
-          _Line('Monthly payment', amt(a.monthly)),
-          if (l.paid > 0) _Line('Paid', amt(l.paid)),
-          _Line('Left to pay', amt(l.toPay), strong: true, note: when),
+          PartTitle('$name payment', l.stand),
+          AmountLine('Monthly payment', amt(a.monthly)),
+          if (l.paid > 0) AmountLine('Paid', amt(l.paid)),
+          AmountLine('Left to pay', amt(l.toPay), strong: true, note: when),
           const SizedBox(height: 14),
           PayButtons(due, paid: 'I paid for $name'),
         ] else if (due != null) ...[
-          _Title('$name payment', l.stand),
-          _Line('To pay', amt(l.toPay), note: when),
+          PartTitle('$name payment', l.stand),
+          AmountLine('To pay', amt(l.toPay), note: when),
         ],
-        _Title('Until the end', null),
-        _Line('Months left', n == 0 ? 'None' : '${l.exact ? '' : 'About '}$n'),
+        PartTitle('Until the end', null),
+        AmountLine('Months left', n == 0 ? 'None' : '${l.exact ? '' : 'About '}$n'),
         if (n != 0) ...[
-          _Line('Last payment', monthAndYear(l.last)),
+          AmountLine('Last payment', monthAndYear(l.last)),
           if (l.exact)
-            _Line('All payments together', amt(l.whole), note: 'With the interest in them')
+            AmountLine('All payments together', amt(l.whole), note: 'With the interest in them')
           else
             const Padding(
               padding: EdgeInsets.only(top: 10),
@@ -321,8 +320,8 @@ class _BillSheetState extends State<_BillSheet> {
 }
 
 /// Side by side, or below each other when the letters are large.
-class _TwoWords extends StatelessWidget {
-  const _TwoWords(this.a, this.b);
+class TwoWords extends StatelessWidget {
+  const TwoWords(this.a, this.b, {super.key});
   final String a, b;
   @override
   Widget build(BuildContext context) => Wrap(
@@ -364,8 +363,8 @@ class StandSign extends StatelessWidget {
 }
 
 /// The name of a part of the page, and how it stands.
-class _Title extends StatelessWidget {
-  const _Title(this.text, this.stand);
+class PartTitle extends StatelessWidget {
+  const PartTitle(this.text, this.stand, {super.key});
   final String text;
   final Stand? stand;
   @override
@@ -384,8 +383,9 @@ class _Title extends StatelessWidget {
   );
 }
 
-class _Line extends StatelessWidget {
-  const _Line(this.label, this.value, {this.note, this.strong = false});
+/// What an amount is, and the amount.
+class AmountLine extends StatelessWidget {
+  const AmountLine(this.label, this.value, {super.key, this.note, this.strong = false});
   final String label, value;
   final String? note;
   final bool strong;

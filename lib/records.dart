@@ -146,6 +146,11 @@ enum Tab {
     Col('Category id', 'category', hidden: true),
     Col('Person id', 'person', hidden: true),
     Col('Order', 'order', number: true, hidden: true),
+    // Since 1.0.7.
+    Col('For', 'forName', shown: true),
+    Col('They get it', 'viaName', shown: true),
+    Col('For id', 'for', hidden: true),
+    Col('They get it by', 'via', hidden: true),
   ]);
 
   const Tab(this.book, this.title, this.cols);
@@ -153,8 +158,12 @@ enum Tab {
   final String title;
   final List<Col> cols;
 
-  /// The last column's letter, for ranges such as Spending!A2:S.
-  String get lastLetter => String.fromCharCode(64 + cols.length);
+  /// The last column's letter, for ranges such as Spending!A2:S. After Z come
+  /// AA, AB and so on.
+  String get lastLetter {
+    final n = cols.length, last = String.fromCharCode(65 + (n - 1) % 26);
+    return n > 26 ? 'A$last' : last;
+  }
 }
 
 /// One saved thing. Never changed in place: [change] makes the next version.
@@ -257,6 +266,9 @@ extension type Entry(Rec r) {
   /// The month it counts in, or [outsideBudget].
   String get month => r.text('month');
 
+  /// Money given for good to someone outside the book.
+  bool get isGift => isExpense && what.startsWith(Via.bank.about(''));
+
   /// Made for something planned, a loan or a card with its own button.
   bool get isPlanned => id.startsWith('due-');
   List<Part> get parts => readParts(r.text('split')) ?? [Part('', amount)];
@@ -300,6 +312,23 @@ enum AccountType {
   /// −1 when the typed amount is money we owe.
   final int sign;
   bool get canPay => this == bank || this == cash || this == card;
+}
+
+/// How someone outside the book gets what we give them for good.
+enum Via {
+  bank('In their bank or by UPI'),
+  cash('In cash'),
+  spent('We pay a bill or shop for them');
+
+  const Via(this.title);
+  final String title;
+
+  /// "Given to Meena in cash"
+  String about(String name) => switch (this) {
+    bank => 'Given to $name',
+    cash => 'Given to $name in cash',
+    spent => 'Paid for $name',
+  };
 }
 
 extension type Account(Rec r) {
@@ -349,10 +378,16 @@ extension type Planned(Rec r) {
   bool get isAuto => r.text('auto') == 'yes';
   String get from => r.text('from');
 
-  /// For money that someone in the family gets every month: their account. It
-  /// is not spent yet, so it has no [category].
+  /// For money that is not spent yet, so it has no [category]: the account of
+  /// someone in the book, or of someone outside it who pays it back.
   String get to => r.text('to');
   String get category => r.text('category');
+
+  /// For money that someone outside the book gets for good: who, and how. It
+  /// is spent, so it has a [category] and goes [to] no account of ours.
+  String get forWhom => r.text('for');
+  Via get via => Via.values.asNameMap()[r.text('via')] ?? Via.bank;
+  bool get isCash => forWhom.isNotEmpty && via == Via.cash;
   String get person => r.text('person');
   String get first => r.text('first');
   String get until => isMonth(r.text('until')) ? r.text('until') : '';

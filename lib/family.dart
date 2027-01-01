@@ -128,6 +128,48 @@ class Family extends ChangeNotifier {
       [for (final r in _live(Tab.accounts)) Account(r)]
         ..sort((a, b) => a.r.number('order').compareTo(b.r.number('order')));
 
+  /// People who have no part in the book, such as parents who live elsewhere,
+  /// relatives and friends. We give them money for good, or lend it. Each is an
+  /// account that holds only what they still owe us.
+  List<Account> get outsiders => [...accounts.where((a) => a.type == AccountType.lent)];
+
+  bool isOutsider(String id) => switch (find(Tab.accounts, id)) {
+    final r? => Account(r).type == AccountType.lent,
+    null => false,
+  };
+
+  /// Who outside the book gets the money of a plan. Empty for any other plan.
+  String outsiderOf(Planned p) => p.forWhom.isNotEmpty ? p.forWhom : (isOutsider(p.to) ? p.to : '');
+
+  /// All that was given to, paid for, lent to or paid back by someone outside
+  /// the book. The newest first.
+  List<Entry> entriesWith(String who) => [
+    ...entries.where((e) => e.from == who || e.to == who || e.isExpense && e.forWhom == who),
+  ];
+
+  /// What someone outside the book got for good since the day [since]: also
+  /// what was paid for them, and lent money that they never paid back.
+  int givenTo(String who, DateTime since) =>
+      entriesWith(who)
+          .where((e) => e.isExpense && !e.date.isBefore(since))
+          .fold(0, (n, e) => n + e.amount);
+
+  /// The category that money given to [who] starts with: the one it had the
+  /// last time. For parents who get money every month, anything more is extra.
+  String giftCategory(String who, {bool planned = false}) {
+    final plan = plans.where((p) => p.forWhom == who).firstOrNull?.category;
+    final last = entriesWith(who).where((e) => e.isGift && !e.isPlanned).firstOrNull;
+    final wanted = planned
+        ? [?plan, 'elders.monthly', 'elders', 'people']
+        : [
+            ?last?.parts.first.category,
+            if (plan != null && mainOf(plan) == 'elders') 'elders.extra',
+            ?plan,
+            'people',
+          ];
+    return wanted.firstWhere((id) => find(Tab.lists, id)?.removed == false, orElse: () => '');
+  }
+
   List<Planned> get plans =>
       [for (final r in _live(Tab.plans)) Planned(r)]
         ..sort((a, b) => a.day != b.day ? a.day.compareTo(b.day) : a.name.compareTo(b.name));
@@ -142,7 +184,11 @@ class Family extends ChangeNotifier {
 
   /// A name also for people, accounts and categories that were removed.
   String nameOf(Tab t, String id) => find(t, id)?.text('name') ?? '';
-  String person(String id) => id == everyone ? 'Everyone' : nameOf(Tab.lists, id);
+
+  /// Also for someone outside the book.
+  String person(String id) => id == everyone
+      ? 'Everyone'
+      : nameOf(find(Tab.lists, id) == null ? Tab.accounts : Tab.lists, id);
   String category(String id) => nameOf(Tab.lists, id);
 
   /// "Groceries: Vegetables"
@@ -598,13 +644,13 @@ class Family extends ChangeNotifier {
     ),
   ]);
 
-  /// Someone outside the family who borrows from us. Returns their account; it
-  /// is the one already there if the name is. It starts at nothing and counts
-  /// every entry, also one with a date before today.
-  Future<String> addBorrower(String name, String whose) async {
+  /// Someone outside the book whom we give or lend money. Returns their
+  /// account; it is the one already there if the name is. It starts at nothing
+  /// and counts every entry, also one with a date before today.
+  Future<String> addOutsider(String name, String whose) async {
     name = name.trim();
     for (final a in accounts) {
-      if (a.type == AccountType.lent && a.name.toLowerCase() == name.toLowerCase()) return a.id;
+      if (isOutsider(a.id) && a.name.toLowerCase() == name.toLowerCase()) return a.id;
     }
     final r = _new(Tab.accounts, {
       'name': name, 'type': AccountType.lent.name, 'person': whose, 'opening': 0,
@@ -639,8 +685,8 @@ class Family extends ChangeNotifier {
   }
 
   bool accountIsUsed(String id) =>
-      entries.any((e) => e.from == id || e.to == id) ||
-      plans.any((p) => p.from == id || p.to == id) ||
+      entriesWith(id).isNotEmpty ||
+      plans.any((p) => p.from == id || p.to == id || p.forWhom == id) ||
       accounts.any((a) => a.autoFrom == id);
 
   /// Adds a planned payment, or changes [old].
