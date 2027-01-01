@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'records.dart';
+import 'saved.dart';
 
 part 'store.g.dart';
 
@@ -33,7 +34,7 @@ class Settings extends Table {
 }
 
 @DriftDatabase(tables: [SavedRecords, Settings])
-class Store extends _$Store {
+class Store extends _$Store implements Saved {
   Store(super.e);
 
   static Future<Store> onPhone() async {
@@ -44,6 +45,7 @@ class Store extends _$Store {
   @override
   int get schemaVersion => 1;
 
+  @override
   Future<List<Rec>> everything() async => [
     for (final r in await select(savedRecords).get())
       if (Tab.values.asNameMap()[r.tab] case final tab?)
@@ -58,7 +60,7 @@ class Store extends _$Store {
         ),
   ];
 
-  /// All of [recs] are saved, or none of them.
+  @override
   Future<void> put(Iterable<Rec> recs) => batch(
     (b) => b.insertAllOnConflictUpdate(savedRecords, [
       for (final r in recs)
@@ -74,13 +76,16 @@ class Store extends _$Store {
     ]),
   );
 
+  @override
   Future<Map<String, String>> allSettings() async => {
     for (final s in await select(settings).get()) s.key: s.value,
   };
 
+  @override
   Future<void> set(String key, String value) =>
       into(settings).insertOnConflictUpdate(SettingsCompanion.insert(key: key, value: value));
 
+  @override
   Future<void> clear() => transaction(() async {
     await delete(savedRecords).go();
     await delete(settings).go();

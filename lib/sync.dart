@@ -94,6 +94,14 @@ class Syncer extends ChangeNotifier {
     }
   }
 
+  /// Nothing of the book stays here after it is locked or taken away.
+  void forget() {
+    _spoken = const [];
+    trouble = tasksTrouble = null;
+    unreadable = 0;
+    sheets.email = null;
+  }
+
   /// Reads both sheets, then sends what is waiting. Safe to call any time.
   Future<void> run({bool mayAsk = false}) async {
     if (!family.connected) return;

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'family.dart';
 import 'lock.dart';
+import 'place.dart';
 import 'sync.dart';
 import 'ui/add_entry.dart';
 import 'ui/budget.dart';
@@ -14,6 +15,7 @@ import 'ui/entries.dart';
 import 'ui/family_page.dart';
 import 'ui/home.dart';
 import 'ui/look.dart';
+import 'ui/pin.dart';
 import 'ui/scope.dart';
 import 'ui/start.dart';
 
@@ -29,19 +31,25 @@ class FamilyBook extends StatefulWidget {
 class _FamilyBookState extends State<FamilyBook> with WidgetsBindingObserver {
   Timer? _soon, _often;
   int _ticks = 0;
+  late int _session = widget.lock.session;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-      ..addObserver(this)
-      ..addObserver(widget.lock);
+    WidgetsBinding.instance.addObserver(this);
+    widget.lock
+      ..start()
+      ..addListener(_locked);
     // Wait a moment after typing, so that a few quick entries go together.
     widget.family.onTyped = () {
       _soon?.cancel();
       _soon = Timer(const Duration(seconds: 2), widget.sync.run);
     };
     _start();
+  }
+
+  void _locked() {
+    if (widget.lock.session != _session) setState(() => _session = widget.lock.session);
   }
 
   /// While the app is open: every minute it tries again if something is
@@ -61,9 +69,10 @@ class _FamilyBookState extends State<FamilyBook> with WidgetsBindingObserver {
   void dispose() {
     _soon?.cancel();
     _often?.cancel();
-    WidgetsBinding.instance
-      ..removeObserver(this)
-      ..removeObserver(widget.lock);
+    WidgetsBinding.instance.removeObserver(this);
+    widget.lock
+      ..stop()
+      ..removeListener(_locked);
     super.dispose();
   }
 
@@ -79,6 +88,7 @@ class _FamilyBookState extends State<FamilyBook> with WidgetsBindingObserver {
     sync: widget.sync,
     lock: widget.lock,
     child: MaterialApp(
+      key: ValueKey(_session),
       title: 'Family book',
       debugShowCheckedModeBanner: false,
       theme: look(),
@@ -86,18 +96,20 @@ class _FamilyBookState extends State<FamilyBook> with WidgetsBindingObserver {
       // Every page has a dark top, so the phone's clock and signs are white.
       builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ExcludeFocus(
-              excluding: context.lock.locked,
-              child: Offstage(offstage: context.lock.locked, child: page),
-            ),
-            if (context.lock.locked)
-              const Positioned.fill(child: _Locked())
-            else if (context.lock.covered)
-              const Positioned.fill(child: ColoredBox(color: C.maroon)),
-          ],
+        child: _Narrow(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeFocus(
+                excluding: context.lock.locked,
+                child: Offstage(offstage: context.lock.locked, child: page),
+              ),
+              if (context.lock.locked)
+                Positioned.fill(child: inBrowser ? const PinGate() : const _Locked())
+              else if (context.lock.covered)
+                const Positioned.fill(child: ColoredBox(color: C.maroon)),
+            ],
+          ),
         ),
       ),
       home: const _Gate(),
@@ -108,8 +120,38 @@ class _FamilyBookState extends State<FamilyBook> with WidgetsBindingObserver {
 class _Gate extends StatelessWidget {
   const _Gate();
   @override
-  Widget build(BuildContext context) =>
-      context.family.started ? const Shell() : const WelcomePage();
+  Widget build(BuildContext context) => !context.family.started
+      ? const WelcomePage()
+      : context.lock.mustChoose
+      ? const ChoosePinPage()
+      : const Shell();
+}
+
+/// The pages are made for a phone. On a wide computer screen they stay in the
+/// middle and do not stretch.
+class _Narrow extends StatelessWidget {
+  const _Narrow({required this.child});
+  final Widget child;
+  static const _most = 560.0;
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (!inBrowser || size.width <= _most) return child;
+    return ColoredBox(
+      color: C.line,
+      child: Center(
+        child: SizedBox(
+          width: _most,
+          child: ClipRect(
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(size: Size(_most, size.height)),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Locked extends StatefulWidget {

@@ -6,6 +6,7 @@ import '../dues.dart';
 import '../family.dart';
 import '../gemini.dart';
 import '../money.dart';
+import '../place.dart';
 import '../records.dart';
 import 'accounts.dart';
 import 'categories.dart';
@@ -678,7 +679,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
             const SizedBox(height: 12),
             Text(
               f.connected
-                  ? 'The others see it when their app next updates. With no internet it stays safe on this phone and is sent when the app is open and online again.'
+                  ? 'The others see it when their app next updates. With no internet it stays safe ${inBrowser ? 'in this page' : 'on this phone'} and is sent when the app is open and online again.'
                   : 'It is saved on this phone only, until you connect Google.',
               style: const TextStyle(fontSize: 16, color: C.sub),
             ),

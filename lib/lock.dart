@@ -47,6 +47,18 @@ class Lock extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get on => family.setting('lock') == 'on';
 
+  /// The web version asks for a PIN before it shows the book the first time.
+  bool get mustChoose => false;
+
+  /// A new number closes every page that was open.
+  int get session => 0;
+
+  void start() => WidgetsBinding.instance.addObserver(this);
+  void stop() => WidgetsBinding.instance.removeObserver(this);
+
+  /// After logging out.
+  Future<void> leave() async {}
+
   Future<void> unlock() async {
     if (_asking) return;
     _asking = true;

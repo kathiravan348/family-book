@@ -2,7 +2,7 @@
 
 ## Part 1. Try it on your phone now (no Google setup needed)
 
-1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.7.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is private, so only you can download there. Send the file to your family yourself, for example through Google Drive.
+1. Get the newest file from the `apk` folder onto your phone, for example **family-book-1.0.7.apk**. It fits nearly all phones from recent years. If the phone says the app can't be installed, use the one that ends in **-old-phones.apk**. The GitHub page is public, so your family can download it there too.
 2. Tap the file on the phone. Android asks once if this app may install other apps. Allow it, then tap **Install**. Play Protect may warn that it does not know the developer. That is normal for an app that is not from the Play Store.
 3. Open **Family book** and tap **Try it on this phone first**.
 4. Type a budget and add a few entries.
@@ -64,19 +64,16 @@ Google can take a few minutes before the login works. While the app is in "Testi
 
 In "Testing", Google ends each login after 7 days. Your entries are safe, but everyone has to log in again. Publishing stops that. It does not put the app in the Play Store.
 
-Google wants two small web pages first. They are ready in the `website` folder: `index.html` and `privacy.html`. A free GitHub site is enough:
+Google wants two small web pages first. They are in the `website` folder of this repository, and GitHub Pages shows them for free:
 
-1. Make a free account at https://github.com, or log in. The user name becomes part of a public web address, so choose one without private details.
-2. **New repository**. Name: `family-book-site`. Choose **Public**. Click **Create repository**. This is a second one, only for the two pages. Keep `family-book`, which holds the app, private.
-3. Click **uploading an existing file** and drop in only `index.html` and `privacy.html`. Click **Commit changes**. **Never upload the key folder or your sheets.**
-4. **Settings** > **Pages**. Source: **Deploy from a branch**. Branch: **main** and **/ (root)**. Click **Save**.
-5. After a few minutes, open `https://YOUR-NAME.github.io/family-book-site/` and check that the page shows.
-6. Back at Google: **Google Auth platform** > **Branding**. Fill in, with your own GitHub name:
-   - Authorized domains: `YOUR-NAME.github.io`
-   - Application home page: `https://YOUR-NAME.github.io/family-book-site/`
-   - Application privacy policy link: `https://YOUR-NAME.github.io/family-book-site/privacy.html`
+1. On GitHub open the `family-book` repository > **Settings** > **Pages**. Source: **Deploy from a branch**. Branch: **main** and **/ (root)**. Click **Save**. On a free account this works only while the repository is public. **Never add the key folder or your sheets to it.**
+2. After a few minutes, open https://kathiravan348.github.io/family-book/website/ and check that the page shows.
+3. Back at Google: **Google Auth platform** > **Branding**. Fill in:
+   - Authorized domains: `kathiravan348.github.io`
+   - Application home page: `https://kathiravan348.github.io/family-book/website/`
+   - Application privacy policy link: `https://kathiravan348.github.io/family-book/website/privacy.html`
    - Leave the logo and the terms link empty.
-7. Click **Save**, reload the page, then open **Audience** > **Publish app** and confirm. The status changes to "In production".
+4. Click **Save**, reload the page, then open **Audience** > **Publish app** and confirm. The status changes to "In production".
 
 You can skip "Verify branding". It is only for showing the app's name and logo on the login page.
 
@@ -147,7 +144,7 @@ You tell Gemini what you spent, it writes a line in your Google Tasks, and the a
 1. Open https://console.cloud.google.com and choose the project `Family book`.
 2. Menu > **APIs & Services** > **Library**. Search for `Google Tasks API`, open it and click **Enable**.
 3. **Google Auth platform** > **Data Access** > **Add or Remove Scopes**. Tick the one that ends in `/auth/tasks.readonly`, then **Update** and **Save**. Take the one with `readonly`: it lets the app look at tasks, never change them.
-4. If you published the privacy page (Part 2, Step 5), upload the new `privacy.html` from the `website` folder in place of the old one. It now also names Google Tasks.
+4. If you published the privacy page (Part 2, Step 5), nothing more is needed: the page already names Google Tasks.
 
 ### Each person who wants to use it
 
@@ -166,7 +163,55 @@ You tell Gemini what you spent, it writes a line in your Google Tasks, and the a
 - If the note says "for" and the name of someone outside the book, such as "for Mom", the entry also shows on their page.
 - After you log out and in again, turn it on again.
 
+## Part 5. The web version, for laptops and iPhones (only if you want it)
+
+It opens the same family book in a browser. It is free on GitHub Pages and needs no server. The Android app stays the main one: start the family and invite people there. The web version can only open a family book that exists already.
+
+### Once, by the admin, on a computer
+
+GitHub Pages must be on for the `family-book` repository, from the branch **main** and the folder **/ (root)**. For that on a free account the repository is public. Your family's data is never in it: that stays in your two Google Sheets.
+
+1. Open https://console.cloud.google.com and choose the project `Family book`. It must be the same project, so that the web version may open the same sheets.
+2. **Google Auth platform** > **Clients** > **Create Client**. Application type: **Web application**. Name: `Family book web`.
+3. Under **Authorized JavaScript origins** click **Add URI** and type only the first part of the site's address, with no `/` at the end: `https://kathiravan348.github.io`. Leave the redirect URIs empty. Click **Create**.
+4. Copy the **Client ID**. It ends in `.apps.googleusercontent.com`. Paste it in the file `web-settings.json`, between the quotes after `GOOGLE_CLIENT_ID`. Do not copy the client secret anywhere; the app does not need it.
+5. Only for people who join their family in the browser and never used the Android app: **APIs & Services** > **Credentials** > **Create credentials** > **API key**. Under application restrictions choose **Websites** and add `https://kathiravan348.github.io/*`. Under API restrictions choose only **Google Picker API**. Paste the key after `GOOGLE_PICKER_KEY` in the same file.
+6. Double-click `tools/build-web.cmd`. It makes the folder `app`.
+7. Commit the folder `app` and push it to **main**. After a few minutes it is online.
+8. Open https://kathiravan348.github.io/family-book/app/ and log in.
+
+The client ID and the key can be seen by anyone who looks into the page. That is normal. Google accepts them only from your own address, which is why steps 3 and 5 matter. GitHub may send you a mail about the key for the same reason.
+
+After an update of the app do steps 6 and 7 again.
+
+### Each person
+
+1. Open the address and tap **Continue with Google**. Use the Google account that the family sheets are shared with.
+2. Choose how to protect the browser:
+   - **Your own computer or phone:** choose a PIN or password. The book is kept in this browser scrambled, and it locks after 5 minutes without a touch.
+   - **A shared computer:** nothing is kept. Closing or reloading the page logs you out of the book. Also log out of Google in that browser.
+
+### Who can see what
+
+- Anyone with the address can open the login page. It asks search engines not to list it, but it is not secret.
+- Only someone whose Google account has the two sheets **and** is in your family list can open the book. Everyone else sees "No family book was found".
+- The PIN protects the copy in the browser. It does not protect your Google account. If Google is still logged in on that computer, someone who uses it can tap **I forgot the PIN** and log in, or open the sheets in Google Drive. So lock the computer itself when you leave it.
+- A longer PIN or a password is safer than six numbers.
+- Everyone should turn on 2-Step Verification for their Google account: https://myaccount.google.com/security
+
+### What is different from the Android app
+
+- Google ends each login in a browser after about an hour. Home then says **Tap to update**. Tap it, and it goes on.
+- To open the page you need the internet. If the internet goes away while it is open, go on typing and keep the page open. With a PIN, entries that were not sent yet also wait for you after you close the page. On a shared computer they would be lost.
+- If someone clears the browser's data, entries that were not sent yet are lost. Everything else is in the family sheets.
+- It opens in one tab at a time.
+
 ## If something goes wrong
+
+- **Web: "The browser did not open Google's window":** allow pop-ups for the page, then tap again.
+- **Web: Google says `origin_mismatch`, or the login closes at once:** the address in Part 5, step 3 is not exactly your site's address, or Google needs a few more minutes.
+- **Web: "Google does not know this app yet":** `web-settings.json` was still empty when the web version was made.
+- **Web: the list of sheets shows an error 403:** reload the page, then check the key in Part 5, step 5.
 
 - **Login closes or shows an error:** the app is older than version 1.0.1, the package name or SHA-1 in step 4 does not match, or one of the three services is not enabled.
 - **A family member can't see the two sheets:** check that you shared with the same Google address they log in with.

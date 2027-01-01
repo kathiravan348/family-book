@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Tab;
 
 import '../family.dart';
 import '../money.dart';
+import '../place.dart';
 import '../records.dart';
 import 'add_entry.dart';
 import 'look.dart';
@@ -336,7 +337,10 @@ class EntryPage extends StatelessWidget {
           ],
           if (e.typed != e.person || e.isTransfer) FieldRow('Added by', f.person(e.typed)),
           if (f.connected && !r.sent)
-            const FieldRow('Sent', 'Not sent yet. It is safe on this phone'),
+            FieldRow(
+              'Sent',
+              'Not sent yet. ${inBrowser ? 'Keep this page open' : 'It is safe on this phone'}',
+            ),
           for (final (i, h) in history.indexed)
             FieldRow(
               i == 0 ? 'Changed' : '',

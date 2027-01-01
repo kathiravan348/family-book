@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart' hide Category;
 import 'categories.dart';
 import 'money.dart';
 import 'records.dart';
-import 'store.dart';
+import 'saved.dart';
 
 /// The time given to the categories every book starts with. Being older than
 /// anything a person did, they never undo a new name or a removal.
@@ -45,7 +45,7 @@ class Spent {
 class Family extends ChangeNotifier {
   Family(this.store, {DateTime Function()? now}) : now = now ?? DateTime.now;
 
-  final Store store;
+  final Saved store;
   final DateTime Function() now;
 
   /// Called after something is typed on this phone, so it can be sent.

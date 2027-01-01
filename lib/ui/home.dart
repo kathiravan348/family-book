@@ -3,7 +3,9 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../dues.dart';
+import '../google.dart';
 import '../money.dart';
+import '../place.dart';
 import 'accounts.dart';
 import 'budget.dart';
 import 'chart.dart';
@@ -277,6 +279,8 @@ class SyncButton extends StatelessWidget {
         ? (Icons.phone_android, 'Only on this phone')
         : s.running
         ? (Icons.sync, 'Updating')
+        : inBrowser && s.trouble?.kind == Trouble.needsPerson
+        ? (Icons.touch_app_outlined, 'Tap to update')
         : waiting > 0
         ? (Icons.cloud_upload_outlined, 'Not sent yet')
         : s.trouble != null

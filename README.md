@@ -17,8 +17,17 @@ Android 8 or newer. It installs over every version from 1.0.1 on and keeps your
 data. Update every phone in the family, so that all of them show the same.
 First time? Follow the [setup guide](docs/setup-guide.md).
 
+There is also a web version for laptops and iPhones, for people who are already
+in the family book: https://kathiravan348.github.io/family-book/app/. More in
+[Part 5 of the guide](docs/setup-guide.md#part-5-the-web-version-for-laptops-and-iphones-only-if-you-want-it).
+
 ## What changed
 
+- **Web version** (the Android app stays at 1.0.7) The same book in a browser,
+  from a free GitHub page. It only opens a family book that exists already, for
+  people in the family list. Each browser has its own PIN and keeps only a
+  scrambled copy, or nothing at all on a shared computer. It locks after 5
+  minutes without a touch.
 - **1.0.7** Money for people who are family but not in the book, such as parents
   and relatives. Plan it for every month, give extra money for good, or lend it.
   Each person has a page with all they got and what they still owe. The page
@@ -50,18 +59,29 @@ First time? Follow the [setup guide](docs/setup-guide.md).
 ## What is where
 
 - `apk/` the newest app
+- `app/` the web version, built. Don't change it by hand
 - `docs/` the setup guide, and the rules for Gemini
 - `website/` two small pages Google wants before the login can be published
-- `tools/` starts the virtual phone on the computer
+- `tools/` starts the virtual phone on the computer, and makes the web version
+- `web/` the page that the web version opens in, and `web-settings.json` its Google client ID
 - `lib/records.dart` what is saved, and the columns of the two Google Sheets
 - `lib/categories.dart` the categories every book starts with
 - `lib/family.dart` totals, and who may change what
 - `lib/dues.dart` card bills, loan payments and planned payments, and how each one stands
 - `lib/store.dart` the copy on the phone (Drift)
+- `lib/browser/` only for the web version: the scrambled copy, the PIN lock, and Google's
+  login and file picker in a browser
 - `lib/google.dart`, `lib/sync.dart` the two family sheets, and looking at Google Tasks
 - `lib/gemini.dart` reads the lines that Gemini wrote in Google Tasks
 - `lib/ui/` the screens
 - `android/.../MainActivity.kt` Google login and Google's file picker
+
+## Make a new web version
+
+`tools/build-web.cmd` makes the folder `app`. It goes online when it is pushed to
+`main`, at https://kathiravan348.github.io/family-book/app/. To try
+the pages without Google:
+`flutter build web -t test/web_trial.dart -o build/web-trial`. Never upload that one.
 
 ## Make a new version
 

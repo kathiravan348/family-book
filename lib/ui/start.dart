@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../google.dart';
 import '../money.dart';
+import '../place.dart';
 import '../records.dart';
 import '../sync.dart';
 import 'look.dart';
@@ -42,7 +43,7 @@ Future<bool> withGoogle(BuildContext context, String doing, Future<void> Functio
     // Never leave the person behind a "please wait" that does not end.
     wrong = GoogleTrouble(Trouble.other, '$e').say;
   }
-  nav.pop();
+  if (nav.mounted) nav.pop(); // the web version may have locked meanwhile
   if (wrong != null && context.mounted) {
     await showDialog<void>(
       context: context,
@@ -130,15 +131,23 @@ class WelcomePage extends StatelessWidget {
                   },
                   child: const Text('Continue with Google'),
                 ),
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  onPressed: () =>
-                      Navigator.push(context, MaterialPageRoute(builder: (_) => const SetUpPage())),
-                  child: const Text('Try it on this phone first'),
-                ),
+                // The web page is open to anyone who has its address, so there
+                // it is only a door to a family book that exists already.
+                if (!inBrowser) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SetUpPage()),
+                    ),
+                    child: const Text('Try it on this phone first'),
+                  ),
+                ],
                 const SizedBox(height: 12),
-                const Text(
-                  'You add it all yourself. No bank, UPI or SMS access.',
+                Text(
+                  inBrowser
+                      ? 'Only for people who are already in a family book.'
+                      : 'You add it all yourself. No bank, UPI or SMS access.',
                   textAlign: TextAlign.center,
                   style: small,
                 ),
@@ -287,13 +296,15 @@ class FamilyStartPage extends StatelessWidget {
             const Text('None of these?', style: head),
             const SizedBox(height: 10),
           ],
-          card(
-            Icons.home_outlined,
-            'Start a new family',
-            'You become the admin and invite the others',
-            () => Navigator.push(context, MaterialPageRoute(builder: (_) => SetUpPage(who: who))),
-          ),
-          const SizedBox(height: 12),
+          if (!inBrowser) ...[
+            card(
+              Icons.home_outlined,
+              'Start a new family',
+              'You become the admin and invite the others',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => SetUpPage(who: who))),
+            ),
+            const SizedBox(height: 12),
+          ],
           card(
             Icons.people_outline,
             'Join my family',

@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../google.dart';
 import '../money.dart';
+import '../place.dart';
 import '../records.dart';
 import '../sync.dart';
 import 'categories.dart';
 import 'look.dart';
+import 'pin.dart';
 import 'scope.dart';
 import 'start.dart';
 import 'waiting.dart';
@@ -94,18 +96,21 @@ class FamilyPage extends StatelessWidget {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesPage())),
           ),
           const SizedBox(height: 14),
-          const Text('On this phone', style: head),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            activeTrackColor: C.maroon,
-            title: const Text('App lock', style: mid),
-            subtitle: const Text('This phone\'s fingerprint or PIN', style: small),
-            value: lock.on,
-            onChanged: (v) async {
-              final wrong = await lock.turn(v);
-              if (wrong != null && context.mounted) say(context, wrong);
-            },
-          ),
+          Text(inBrowser ? 'In this browser' : 'On this phone', style: head),
+          if (inBrowser)
+            const BrowserLockLines()
+          else
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              activeTrackColor: C.maroon,
+              title: const Text('App lock', style: mid),
+              subtitle: const Text('This phone\'s fingerprint or PIN', style: small),
+              value: lock.on,
+              onChanged: (v) async {
+                final wrong = await lock.turn(v);
+                if (wrong != null && context.mounted) say(context, wrong);
+              },
+            ),
           if (f.connected) ...[
             const Divider(height: 1),
             const GeminiSwitch(),
@@ -145,7 +150,7 @@ class FamilyPage extends StatelessWidget {
                     ),
                   ],
                 );
-                if (got != null) await PhoneAccess().openSheet(f.setting(got));
+                if (got != null) await s.sheets.access.openSheet(f.setting(got));
               },
             ),
             if (s.trouble != null)
@@ -209,7 +214,7 @@ class FamilyPage extends StatelessWidget {
   }
 
   Future<void> _leave(BuildContext context) async {
-    final f = context.family, s = context.sync;
+    final f = context.family, s = context.sync, lock = context.lock;
     if (f.connected && f.unsent > 0) await s.run();
     if (!context.mounted) return;
     final n = f.unsent;
@@ -220,6 +225,8 @@ class FamilyPage extends StatelessWidget {
           ? 'Everything you typed is only on this phone. It will be gone for good.'
           : n > 0
           ? '$n ${n == 1 ? 'thing is' : 'things are'} not sent to the family yet and will be lost. Connect to the internet first to keep them.'
+          : inBrowser
+          ? 'The family sheets keep everything. On a shared computer, also log out of Google in this browser.'
           : 'The family sheets keep everything. You can log in again any time.',
       !f.connected
           ? 'Empty it'
@@ -230,6 +237,7 @@ class FamilyPage extends StatelessWidget {
     if (!ok) return;
     await s.rest();
     await f.clear();
+    await lock.leave();
   }
 
   Future<void> _member(BuildContext context, Member m) async {

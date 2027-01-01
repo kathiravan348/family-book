@@ -9,9 +9,22 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'gemini.dart';
+import 'place.dart';
 import 'records.dart';
 
-enum Trouble { offline, needsPerson, cancelled, setup, notShared, tasksOff, tasksNo, busy, other }
+enum Trouble {
+  offline,
+  needsPerson,
+  cancelled,
+  popup,
+  otherAccount,
+  setup,
+  notShared,
+  tasksOff,
+  tasksNo,
+  busy,
+  other,
+}
 
 class GoogleTrouble implements Exception {
   const GoogleTrouble(this.kind, [this.detail = '']);
@@ -20,9 +33,15 @@ class GoogleTrouble implements Exception {
 
   /// What the person reads.
   String get say => switch (kind) {
+    Trouble.offline when inBrowser =>
+      'No internet just now. Keep this page open. Your entries go out when it is back.',
     Trouble.offline => 'No internet just now. Your entries are safe on this phone.',
+    Trouble.needsPerson when inBrowser => 'In a browser, Google ends each login after about an hour. Go to Home and tap "Tap to update" to go on.',
     Trouble.needsPerson => 'Google needs you to log in again.',
     Trouble.cancelled => 'Google login was closed before it finished.',
+    Trouble.popup =>
+      'The browser did not open Google\'s window. Allow pop-ups for this page and try again.',
+    Trouble.otherAccount => 'That was another Google account. This book needs $detail.',
     Trouble.setup => 'Google does not know this app yet. Finish the one-time Google setup first.',
     Trouble.notShared =>
       'This Google account can\'t open the family sheets. Ask the admin to share them again.',
@@ -44,6 +63,9 @@ abstract class Access {
 
   /// Shows Google's file picker and returns the ids of the chosen sheets.
   Future<List<String>> pickSheets(String email);
+
+  /// Opens one of the family's own sheets in Google Sheets.
+  Future<void> openSheet(String id);
 }
 
 class PhoneAccess implements Access {
@@ -80,6 +102,7 @@ class PhoneAccess implements Access {
   @override
   Future<void> forget(String token) => _channel.invokeMethod('clearToken', {'token': token});
 
+  @override
   Future<void> openSheet(String id) => _channel.invokeMethod('open', {'sheet': id});
 }
 
@@ -90,6 +113,33 @@ class SheetRow {
 
   /// Null when a person typed something the app can't read.
   final Rec? rec;
+}
+
+/// Whose Google account gave this permission.
+Future<({String email, String name})> whoIs(http.Client client, String token) async {
+  final Map<String, Object?> about;
+  try {
+    final r = await client
+        .get(
+          Uri.parse('${Sheets._drive}/about?fields=user(emailAddress,displayName)'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) {
+      throw GoogleTrouble(r.statusCode == 403 ? Trouble.setup : Trouble.other, '${r.statusCode}');
+    }
+    about = ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['user'] as Map).cast<String, Object?>();
+  } on SocketException {
+    throw const GoogleTrouble(Trouble.offline);
+  } on http.ClientException {
+    throw const GoogleTrouble(Trouble.offline);
+  } on TimeoutException {
+    throw const GoogleTrouble(Trouble.offline);
+  }
+  return (
+    email: (about['emailAddress'] as String).toLowerCase(),
+    name: (about['displayName'] as String?) ?? '',
+  );
 }
 
 const _bookTitles = {Book.budget: 'Family budget', Book.kept: 'Kept aside'};
@@ -169,28 +219,9 @@ class Sheets {
     // Google asks once here. The calls after it must not ask again, and must
     // not fall back to another account on the phone.
     final token = await access.token(mayAsk: true);
-    final Map<String, Object?> about;
-    try {
-      final r = await client
-          .get(
-            Uri.parse('$_drive/about?fields=user(emailAddress,displayName)'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 30));
-      if (r.statusCode != 200) {
-        throw GoogleTrouble(r.statusCode == 403 ? Trouble.setup : Trouble.other, '${r.statusCode}');
-      }
-      about = ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['user'] as Map)
-          .cast<String, Object?>();
-    } on SocketException {
-      throw const GoogleTrouble(Trouble.offline);
-    } on http.ClientException {
-      throw const GoogleTrouble(Trouble.offline);
-    } on TimeoutException {
-      throw const GoogleTrouble(Trouble.offline);
-    }
-    email = (about['emailAddress'] as String).toLowerCase();
-    return (email: email!, name: (about['displayName'] as String?) ?? '');
+    final who = await whoIs(client, token);
+    email = who.email;
+    return who;
   }
 
   // ---- making and finding the two sheets ----

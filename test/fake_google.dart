@@ -377,6 +377,9 @@ class FakeAccess implements Access {
   Future<void> forget(String token) async => forgotten++;
 
   @override
+  Future<void> openSheet(String id) async {}
+
+  @override
   Future<List<String>> pickSheets(String email) async {
     final chosen =
         picks ??
